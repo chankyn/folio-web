@@ -264,6 +264,8 @@ const FolioI18n = (() => {
     'Completa todos los campos y marca una respuesta correcta.': 'Complete all fields and select the correct answer.',
     'Las respuestas no pueden estar duplicadas.': 'Duplicate answers are not allowed.',
     'Pregunta guardada.': 'Question saved.',
+    '＋ Añadir al documento': '＋ Add to document',
+    'Pregunta añadida al documento y al solucionario.': 'Question added to the document and answer key.',
     'Aún no hay preguntas en el banco.': 'There are no questions in the bank yet.',
     'No hay temas disponibles.': 'No topics available.',
     'Total de preguntas': 'Total questions',

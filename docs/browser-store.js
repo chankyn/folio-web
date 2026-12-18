@@ -36,11 +36,11 @@ const FolioStore = (() => {
         // rewrite every document on its first autosave.
         lastDocDigests = new Map(docs.map(doc => [doc.id, signature(doc)]));
         lastQuestionDigests = new Map(bank.map(question => [question.id, questionSignature(question)]));
-        return { docs, bank, active: meta?.active, openTabs: meta?.openTabs, savedAt: meta?.savedAt || 0 };
+        return { docs, bank, active: meta?.active, openTabs: meta?.openTabs, savedAt: meta?.savedAt || 0, nextQuestionNumber: meta?.nextQuestionNumber };
     }
     let lastDocDigests = new Map();
     let lastQuestionDigests = new Map();
-    const signature = d => [d.id, d.title, d.html, d.path || '', JSON.stringify(d.settings || {}), d.updated || 0, d.lastOpened || 0].join('\0');
+    const signature = d => [d.id, d.title, d.html, d.path || '', d.examId || '', d.examRole || '', JSON.stringify(d.settings || {}), d.updated || 0, d.lastOpened || 0].join('\0');
     const questionSignature = question => JSON.stringify(question);
     async function save(data) {
         if (!data || !Array.isArray(data.docs) || !data.docs.length)
@@ -59,7 +59,7 @@ const FolioStore = (() => {
         for (const id of lastDocDigests.keys())
             if (!next.has(id))
                 docs.delete(id);
-        tx.objectStore('meta').put({ key: 'workspace', active: data.active, openTabs: data.openTabs || [], savedAt: data.savedAt || Date.now() });
+        tx.objectStore('meta').put({ key: 'workspace', active: data.active, openTabs: data.openTabs || [], savedAt: data.savedAt || Date.now(), nextQuestionNumber: data.nextQuestionNumber });
         let nextQuestions;
         if (banks) {
             const questions = tx.objectStore('questions');
@@ -83,7 +83,7 @@ const FolioStore = (() => {
         if (!state)
             throw Error('No hay contenido para copiar');
         const db = await open(), stamp = new Date().toISOString(), name = stamp + '_' + crypto.randomUUID();
-        const backup = { name, created: stamp, label, docs: state.docs, bank: state.bank, active: state.active, openTabs: state.openTabs, savedAt: state.savedAt };
+        const backup = { name, created: stamp, label, docs: state.docs, bank: state.bank, active: state.active, openTabs: state.openTabs, savedAt: state.savedAt, nextQuestionNumber: state.nextQuestionNumber };
         const tx = db.transaction('snapshots', 'readwrite');
         tx.objectStore('snapshots').put(backup);
         await done(tx);
@@ -114,7 +114,7 @@ const FolioStore = (() => {
             write.objectStore('docs').put(doc);
         for (const q of backup.bank)
             write.objectStore('questions').put(q);
-        write.objectStore('meta').put({ key: 'workspace', active: backup.active, openTabs: backup.openTabs, savedAt: Date.now() });
+        write.objectStore('meta').put({ key: 'workspace', active: backup.active, openTabs: backup.openTabs, savedAt: Date.now(), nextQuestionNumber: backup.nextQuestionNumber });
         await done(write);
         lastDocDigests.clear();
         lastQuestionDigests.clear();

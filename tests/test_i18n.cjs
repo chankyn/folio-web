@@ -47,3 +47,9 @@ test('Page layout and numbering controls have English labels', () => {
   assert.equal(english.t('Modo de vista'), 'View mode');
   assert.equal(english.t('Romanos · I, II, III'), 'Roman · I, II, III');
 });
+
+test('Question bank insertion labels are translated', () => {
+  const english = initialise('en');
+  assert.equal(english.t('＋ Añadir al documento'), '＋ Add to document');
+  assert.equal(english.t('Pregunta añadida al documento y al solucionario.'), 'Question added to the document and answer key.');
+});

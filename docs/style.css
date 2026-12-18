@@ -676,9 +676,14 @@ small {
 .qactions {
   display: flex;
   gap: 4px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 .qactions button {
   padding: 7px 9px;
+}
+.qactions .add-question {
+  white-space: nowrap;
 }
 .empty {
   padding: 50px 15px;

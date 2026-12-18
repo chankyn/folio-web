@@ -19,7 +19,7 @@
             '<li>Create an exam and download a PDF.</li></ul>' +
             '<p>All content is saved locally in your browser.</p>';
     }
-    let state = { docs: [demo], active: demo.id, bank: [] };
+    let state = { docs: [demo], active: demo.id, bank: [], nextQuestionNumber: 1 };
     let saveQueue = Promise.resolve(), bankVersion = 0, bankSyncedVersion = 0;
     let storageError = null;
     try {
@@ -43,13 +43,51 @@
     const prompt = (message, value) => window.prompt(t(message), value);
     function toast(msg) { byId('toast').textContent = t(msg); byId('toast').classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => byId('toast').classList.remove('show'), 4500); }
     function markBankDirty() { bankVersion++; }
+    function initializeQuestionDisplayIds() {
+        state.bank = Array.isArray(state.bank) ? state.bank : [];
+        const used = new Set(), missing = [];
+        let maximum = 0, changed = false;
+        for (const question of state.bank) {
+            const number = question?.displayId;
+            if (Number.isSafeInteger(number) && number > 0 && !used.has(number)) {
+                used.add(number);
+                maximum = Math.max(maximum, number);
+            }
+            else {
+                if (question && typeof question === 'object')
+                    delete question.displayId;
+                missing.push(question);
+                changed = true;
+            }
+        }
+        let next = Math.max(Number.isSafeInteger(state.nextQuestionNumber) && state.nextQuestionNumber > 0 ? state.nextQuestionNumber : 1, maximum + 1);
+        for (const question of missing) {
+            if (!question || typeof question !== 'object')
+                continue;
+            while (used.has(next))
+                next++;
+            question.displayId = next;
+            used.add(next);
+            maximum = Math.max(maximum, next);
+            next++;
+        }
+        state.nextQuestionNumber = Math.max(next, maximum + 1);
+        return changed;
+    }
+    if (initializeQuestionDisplayIds())
+        markBankDirty();
+    function takeQuestionDisplayId() {
+        const number = state.nextQuestionNumber;
+        state.nextQuestionNumber++;
+        return number;
+    }
     function persist() {
         clearTimeout(saveTimer);
         saveTimer = null;
         state.savedAt = Math.max(Date.now(), (state.savedAt || 0) + 1);
         const bankIncluded = bankVersion !== bankSyncedVersion, stamp = state.savedAt, bankStamp = bankVersion;
         // Copy the data when enqueueing: later edits cannot alter an in-flight transaction.
-        const payload = { docs: structuredClone(state.docs), active: state.active, openTabs: [...openTabs], savedAt: stamp };
+        const payload = { docs: structuredClone(state.docs), active: state.active, openTabs: [...openTabs], savedAt: stamp, nextQuestionNumber: state.nextQuestionNumber };
         if (bankIncluded)
             payload.bank = structuredClone(state.bank);
         byId('saveState').textContent = 'Guardando…';
@@ -522,9 +560,18 @@
                 continue;
             }
             for (const attr of [...el.attributes]) {
-                if (!['style', 'align', 'class', 'contenteditable', 'data-pagebreak', 'data-latex', 'role', 'src', 'width', 'alt', 'color', 'face', 'size', 'data-list-style', 'data-marker'].includes(attr.name))
+                if (!['style', 'align', 'class', 'contenteditable', 'data-pagebreak', 'data-latex', 'data-question-id', 'data-question-number', 'data-bank-id', 'role', 'src', 'width', 'alt', 'color', 'face', 'size', 'data-list-style', 'data-marker'].includes(attr.name))
                     el.removeAttribute(attr.name);
             }
+            if (el.hasAttribute('data-question-number')) {
+                const number = Number(el.getAttribute('data-question-number'));
+                if (el.tagName !== 'P' || !Number.isSafeInteger(number) || number < 1)
+                    el.removeAttribute('data-question-number');
+            }
+            if (el.hasAttribute('data-question-id') && !/^[\w-]{1,128}$/.test(el.getAttribute('data-question-id')))
+                el.removeAttribute('data-question-id');
+            if (el.hasAttribute('data-bank-id') && !/^[1-9]\d*$/.test(el.getAttribute('data-bank-id')))
+                el.removeAttribute('data-bank-id');
             if (el.hasAttribute('data-list-style')) {
                 if (!['UL', 'OL'].includes(el.tagName) || !Object.hasOwn(FolioLists.styles, el.getAttribute('data-list-style')))
                     el.removeAttribute('data-list-style');
@@ -708,7 +755,7 @@
     function searchable(q) {
         let x = bankSearchCache.get(q);
         if (x === undefined) {
-            x = [q.id, q.text, q.topic, ...q.options.map(a => a.text)].join(' ').toLocaleLowerCase('es');
+            x = [q.displayId, q.id, q.text, q.topic, ...q.options.map(a => a.text)].join(' ').toLocaleLowerCase('es');
             bankSearchCache.set(q, x);
         }
         return x;
@@ -737,7 +784,7 @@
         for (const q of filtered.slice(bankPage * pageSize, (bankPage + 1) * pageSize)) {
             const row = document.createElement('div');
             row.className = 'question';
-            row.innerHTML = `<div class="question-main"><h3>${escapeHTML(q.text)}</h3><small class="question-id">ID: <code data-no-translate>${escapeHTML(q.id)}</code></small><div class="chips"><span class="chip" data-no-translate>${escapeHTML(q.topic)}</span><span class="chip">${escapeHTML(q.difficulty)}</span><span class="chip correct">${q.options.length} respuestas</span></div><div class="qanswers">${q.options.map((a, i) => `<div class="${a.id === q.correct ? 'correcttext' : ''}">${String.fromCharCode(65 + i)}. ${escapeHTML(a.text)}${a.id === q.correct ? ' ✓' : ''}</div>`).join('')}</div></div><div class="qactions"><button title="Editar pregunta">Editar</button><button title="Eliminar pregunta" class="danger">Eliminar</button></div>`;
+            row.innerHTML = `<div class="question-main"><h3>${escapeHTML(q.text)}</h3><small class="question-id">ID: <code data-no-translate>${escapeHTML(q.displayId)}</code></small><div class="chips"><span class="chip" data-no-translate>${escapeHTML(q.topic)}</span><span class="chip">${escapeHTML(q.difficulty)}</span><span class="chip correct">${q.options.length} respuestas</span></div><div class="qanswers">${q.options.map((a, i) => `<div class="${a.id === q.correct ? 'correcttext' : ''}">${String.fromCharCode(97 + i)}. ${escapeHTML(a.text)}${a.id === q.correct ? ' ✓' : ''}</div>`).join('')}</div></div><div class="qactions"><button title="Editar pregunta">Editar</button><button title="Eliminar pregunta" class="danger">Eliminar</button><button class="add-question outline" title="${escapeHTML(t('＋ Añadir al documento'))}">${escapeHTML(t('＋ Añadir al documento'))}</button></div>`;
             row.querySelectorAll('button')[0].onclick = () => openQuestion(q);
             row.querySelectorAll('button')[1].onclick = () => {
                 if (confirm('¿Eliminar esta pregunta del banco?')) {
@@ -747,6 +794,7 @@
                     renderBank();
                 }
             };
+            row.querySelectorAll('button')[2].onclick = () => addQuestionFromBank(q);
             byId('questions').append(row);
         }
         if (filtered.length > pageSize) {
@@ -825,7 +873,8 @@
     byId('questionForm').onsubmit = ev => {
         ev.preventDefault();
         const rows = [...byId('qOptions').children], options = rows.map(r => ({ id: createId(), text: r.querySelector('input[type=text]').value.trim() })), idx = rows.findIndex(r => r.querySelector('input[type=radio]').checked);
-        const q = { id: questionId || createId(), text: byId('qText').value.trim(), topic: byId('qTopic').value.trim(), difficulty: byId('qDifficulty').value, options, correct: options[idx]?.id, explanation: byId('qExplanation').value.trim() };
+        const existingQuestion = questionId && state.bank.find(question => question.id === questionId);
+        const q = { id: questionId || createId(), displayId: existingQuestion?.displayId, text: byId('qText').value.trim(), topic: byId('qTopic').value.trim(), difficulty: byId('qDifficulty').value, options, correct: options[idx]?.id, explanation: byId('qExplanation').value.trim() };
         if (!q.text || !q.topic || !q.correct || options.some(o => !o.text)) {
             toast('Completa todos los campos y marca una respuesta correcta.');
             return;
@@ -836,8 +885,10 @@
         }
         if (questionId)
             state.bank = state.bank.map(x => x.id === questionId ? q : x);
-        else
+        else {
+            q.displayId = takeQuestionDisplayId();
             state.bank.unshift(q);
+        }
         markBankDirty();
         persist();
         byId('questionDialog').close();
@@ -845,7 +896,95 @@
         toast('Pregunta guardada.');
     };
     const shuffle = FolioExams.shuffle;
-    function questionHTML(q, i, options = q.options) { return `<p><b>${i}. ${escapeHTML(q.text).replace(/\n/g, '<br>')}</b></p><p>${options.map((o, j) => `${String.fromCharCode(65 + j)}) ${escapeHTML(o.text).replace(/\n/g, '<br>')}`).join('<br>')}</p>`; }
+    function nextQuestionNumber(editor) {
+        let maximum = 0;
+        for (const element of editor.querySelectorAll('[data-question-number]')) {
+            const number = Number(element.getAttribute('data-question-number'));
+            if (Number.isSafeInteger(number) && number > maximum)
+                maximum = number;
+        }
+        for (const heading of editor.querySelectorAll('p > b, p > strong')) {
+            if (heading.parentElement.hasAttribute('data-question-number'))
+                continue;
+            const match = heading.textContent.match(/^\s*(\d+)\.\s+/);
+            if (match)
+                maximum = Math.max(maximum, Number(match[1]));
+        }
+        return maximum + 1;
+    }
+    function questionHTML(q, number, options = q.options) {
+        const metadata = `data-question-id="${escapeHTML(q.id)}" data-question-number="${number}" data-bank-id="${q.displayId}"`;
+        return `<p ${metadata}><b>${number}. ${escapeHTML(q.text).replace(/\n/g, '<br>')}</b></p><p>${options.map((o, index) => `${String.fromCharCode(97 + index)}) ${escapeHTML(o.text).replace(/\n/g, '<br>')}`).join('<br>')}</p>`;
+    }
+    function answerKeyHTML(q, number, options = q.options) {
+        const correct = options.findIndex(option => option.id === q.correct);
+        if (correct < 0)
+            throw Error('La pregunta no tiene una respuesta correcta válida.');
+        const metadata = `data-question-id="${escapeHTML(q.id)}" data-question-number="${number}" data-bank-id="${q.displayId}"`;
+        return `<p ${metadata}><b>${number}. ${String.fromCharCode(97 + correct)})</b> ${escapeHTML(options[correct].text)}${q.explanation ? `<br><i>${escapeHTML(q.explanation)}</i>` : ''}</p>`;
+    }
+    function findSolutionDocument(doc) {
+        const linked = doc.examId && state.docs.find(candidate => candidate.id !== doc.id && candidate.examId === doc.examId && candidate.examRole === 'answer-key');
+        if (linked)
+            return linked;
+        const titles = [`${doc.title} · ${t('Solucionario')}`, `${doc.title} · Solucionario`, `${doc.title} · Answer key`];
+        return state.docs.find(candidate => candidate.id !== doc.id && titles.includes(candidate.title));
+    }
+    function findExamDocument(solution) {
+        const linked = solution.examId && state.docs.find(candidate => candidate.id !== solution.id && candidate.examId === solution.examId && candidate.examRole === 'exam');
+        if (linked)
+            return linked;
+        for (const suffix of [' · Solucionario', ' · Answer key']) {
+            if (solution.title.endsWith(suffix)) {
+                const title = solution.title.slice(0, -suffix.length);
+                return state.docs.find(candidate => candidate.id !== solution.id && candidate.title === title);
+            }
+        }
+        return null;
+    }
+    function addQuestionFromBank(q, atSelection = false) {
+        saveEditor();
+        let doc = active();
+        if (doc.examRole === 'answer-key') {
+            const exam = findExamDocument(doc);
+            if (exam) {
+                state.active = exam.id;
+                loadEditor();
+                doc = exam;
+            }
+        }
+        const editor = byId('editor'), number = nextQuestionNumber(editor);
+        const markup = questionHTML(q, number);
+        if (atSelection)
+            insert(markup);
+        else {
+            editor.insertAdjacentHTML('beforeend', cleanHTML(markup));
+            editor.dispatchEvent(new Event('input', { bubbles: true }));
+            saveEditor();
+        }
+        const existingSolution = findSolutionDocument(doc);
+        const examId = doc.examId || existingSolution?.examId || createId();
+        doc.examId = examId;
+        doc.examRole = 'exam';
+        let solution = existingSolution;
+        if (solution) {
+            solution.examId = examId;
+            solution.examRole = 'answer-key';
+        }
+        else {
+            solution = newDocument(doc.title + ' · ' + t('Solucionario'), `<h1>${t('Solucionario')} · ${escapeHTML(doc.title)}</h1>`);
+            solution.examId = examId;
+            solution.examRole = 'answer-key';
+            state.docs.unshift(solution);
+        }
+        solution.html += answerKeyHTML(q, number);
+        solution.updated = Date.now();
+        renderDocs();
+        renderTabs();
+        wordCount();
+        persist();
+        toast('Pregunta añadida al documento y al solucionario.');
+    }
     byId('insertQuestion').onclick = () => {
         byId('pickList').replaceChildren();
         if (!state.bank.length)
@@ -854,7 +993,7 @@
             const b = document.createElement('button');
             b.className = 'pickrow';
             b.textContent = q.text + ' · ' + q.topic;
-            b.onclick = () => { byId('pickDialog').close(); insert(questionHTML(q, 1)); };
+            b.onclick = () => { byId('pickDialog').close(); addQuestionFromBank(q, true); };
             byId('pickList').append(b);
         }
         byId('pickDialog').showModal();
@@ -910,12 +1049,19 @@
             selected.sort((a, b) => order.get(a.id) - order.get(b.id));
         }
         const title = byId('examTitle').value.trim() || t('Examen tipo test'), subject = byId('examSubject').value.trim(), instr = byId('examInstructions').value.trim(), items = selected.map(q => ({ q, options: byId('shuffleA').checked ? shuffle(q.options) : q.options.slice() }));
+        const examId = createId();
         let html = `<h1>${escapeHTML(title)}</h1>${subject ? `<p>${escapeHTML(subject)}</p>` : ''}${byId('examIdentity').checked ? `<p>${t('Nombre y apellidos:')} __________________________________</p><p>${t('Fecha:')} ____________________</p>` : ''}${instr ? `<p><i>${escapeHTML(instr).replace(/\n/g, '<br>')}</i></p>` : ''}<hr>` + items.map((x, i) => questionHTML(x.q, i + 1, x.options)).join('');
+        const exam = newDocument(title, html);
+        exam.examId = examId;
+        exam.examRole = 'exam';
         if (byId('answerKey').checked) {
-            const key = `<h1>${t('Solucionario')} · ${escapeHTML(title)}</h1>` + items.map((x, i) => { const j = x.options.findIndex(o => o.id === x.q.correct); return `<p><b>${i + 1}. ${String.fromCharCode(65 + j)})</b> ${escapeHTML(x.options[j].text)}${x.q.explanation ? `<br><i>${escapeHTML(x.q.explanation)}</i>` : ''}</p>`; }).join('');
-            state.docs.unshift(newDocument(title + ' · ' + t('Solucionario'), key));
+            const key = `<h1>${t('Solucionario')} · ${escapeHTML(title)}</h1>` + items.map((x, i) => answerKeyHTML(x.q, i + 1, x.options)).join('');
+            const solution = newDocument(title + ' · ' + t('Solucionario'), key);
+            solution.examId = examId;
+            solution.examRole = 'answer-key';
+            state.docs.unshift(solution);
         }
-        addDoc(newDocument(title, html));
+        addDoc(exam);
         toast('Examen generado. Si cambias el orden o las respuestas manualmente, revisa el solucionario.');
     };
     function renderTabs() {
@@ -972,7 +1118,7 @@
         const d = active();
         try {
             saveEditor();
-            const doc = { version: 1, title: d.title, html: cleanHTML(d.html), settings: d.settings };
+            const doc = { version: 1, title: d.title, html: cleanHTML(d.html), settings: d.settings, examId: d.examId, examRole: d.examRole };
             const suggested = fileName(d.path || d.title).replace(/\.folio$/i, '') + '.folio';
             let handle = !as ? openHandles.get(d.id) : null;
             if (!handle && 'showSaveFilePicker' in window) {
@@ -1048,7 +1194,7 @@
                 doc = { html: '<p>' + escapeHTML(await f.text()).replace(/\r?\n/g, '<br>') + '</p>', title: f.name.replace(/\.txt$/i, '') };
             else
                 throw Error('Formato no compatible: importa .folio, .html o .txt');
-            const d = { ...newDocument(doc.title, cleanHTML(doc.html)), path: f.name, settings: { ...defaults, ...doc.settings } };
+            const d = { ...newDocument(doc.title, cleanHTML(doc.html)), path: f.name, settings: { ...defaults, ...doc.settings }, examId: doc.examId, examRole: doc.examRole };
             addDoc(d);
             toast('Documento abierto: ' + f.name);
         }
@@ -1070,7 +1216,7 @@
         }
     });
     function validQuestion(q) { return q && typeof q.text === 'string' && q.text.trim() && typeof q.topic === 'string' && q.topic.trim() && ['Fácil', 'Media', 'Difícil'].includes(q.difficulty) && Array.isArray(q.options) && q.options.length >= 2 && q.options.length <= 10 && q.options.every(o => o && typeof o.id === 'string' && typeof o.text === 'string' && o.text.trim()) && new Set(q.options.map(o => o.id)).size === q.options.length && q.options.some(o => o.id === q.correct); }
-    function normalizeQuestion(q) { return { id: createId(), text: q.text, topic: q.topic, difficulty: q.difficulty, options: q.options.map(o => ({ id: o.id, text: o.text })), correct: q.correct, explanation: typeof q.explanation === 'string' ? q.explanation : '' }; }
+    function normalizeQuestion(q) { return { id: createId(), displayId: Number.isSafeInteger(q.displayId) && q.displayId > 0 ? q.displayId : undefined, text: q.text, topic: q.topic, difficulty: q.difficulty, options: q.options.map(o => ({ id: o.id, text: o.text })), correct: q.correct, explanation: typeof q.explanation === 'string' ? q.explanation : '' }; }
     function jsonDownload(data, name) { download(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), name); }
     byId('exportBank').onclick = () => jsonDownload({ version: 1, questions: state.bank }, 'folio-banco.json');
     byId('importBank').onclick = () => byId('fileBank').click();
@@ -1194,7 +1340,7 @@
                 continue;
             }
             const options = q.options.map(text => ({ id: createId(), text }));
-            state.bank.push({ id: createId(), text: q.text, topic: q.topic.trim(), difficulty: q.difficulty, options, correct: options[q.answer].id, explanation: q.explanation || '' });
+            state.bank.push({ id: createId(), displayId: takeQuestionDisplayId(), text: q.text, topic: q.topic.trim(), difficulty: q.difficulty, options, correct: options[q.answer].id, explanation: q.explanation || '' });
             existing.add(q.text.trim().toLowerCase());
             n++;
         }
@@ -1341,7 +1487,12 @@
                 return;
             await flushWorkspace();
             await backupsRequest('/create', 'POST');
-            state = { docs: x.docs.map(d => ({ id: createId(), title: d.title, html: cleanHTML(d.html), settings: { ...defaults, ...d.settings }, updated: Number(d.updated) || Date.now(), lastOpened: Number(d.lastOpened) || 0 })), bank: x.bank.map(normalizeQuestion) };
+            state = {
+                docs: x.docs.map(d => ({ id: createId(), title: d.title, html: cleanHTML(d.html), settings: { ...defaults, ...d.settings }, updated: Number(d.updated) || Date.now(), lastOpened: Number(d.lastOpened) || 0, examId: d.examId, examRole: d.examRole })),
+                bank: x.bank.map(q => ({ ...normalizeQuestion(q), id: typeof q.id === 'string' && /^[\w-]{1,128}$/.test(q.id) ? q.id : createId() })),
+                nextQuestionNumber: x.nextQuestionNumber
+            };
+            initializeQuestionDisplayIds();
             state.active = state.docs[0].id;
             openTabs = state.docs.map(d => d.id);
             state.openTabs = openTabs;
