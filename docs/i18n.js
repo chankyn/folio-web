@@ -271,6 +271,7 @@ const FolioI18n = (() => {
     '＋ Añadir al documento': '＋ Add to document',
     '＋ Añadir con respuestas mezcladas': '＋ Add with shuffled answers',
     'Aleatorizar preguntas y respuestas': 'Shuffle questions and answers',
+    'Revisa las preguntas y el solucionario. No se ha modificado el examen.': 'Check the questions and answer key. The exam has not been changed.',
     'No se encontraron preguntas del examen para aleatorizar.': 'No exam questions were found to shuffle.',
     'Preguntas y respuestas aleatorizadas.': 'Questions and answers shuffled.',
     'Pregunta añadida al documento y al solucionario.': 'Question added to the document and answer key.',

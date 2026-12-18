@@ -1,9 +1,29 @@
 'use strict';
 const FolioImport = (() => {
     const normalize = s => String(s || '').replace(/\u00a0/g, ' ').trim();
-    function marker(t) { const n = normalize(t); let marked = /^(?:[✓✔☑☒●◉⦿★*]|\[x\])\s*/i.test(n) || /(?:\s+[✓✔☑☒★]|\s*\[(?:correcta?|correct|x)\]|\s*\((?:correcta?|correct)\))\s*$/i.test(n); return { marked, text: n.replace(/^(?:[✓✔☑☒●◉⦿★*]|\[x\])\s*/i, '').replace(/(?:\s+[✓✔☑☒★]|\s*\[(?:correcta?|correct|x)\]|\s*\((?:correcta?|correct)\))\s*$/i, '').trim() }; }
+    // Some PDF fonts emit two bytes per punctuation glyph. Never replace
+    // standalone ç or æ in names or foreign-language questions.
+    function cleanLine(text) {
+        return normalize(text).replace(/\x03ç|Â¿/g, '¿').replace(/\x03æ/g, '?')
+            .replace(/\u00ad/g, '').replace(/[\u200b\ufeff]/g, '');
+    }
+    function marker(text, prefixOnly = false) {
+        const n = normalize(text);
+        const start = /^(?:[✓✔☑☒●◉⦿★*]|\[x\])\s*/i;
+        const end = /\s*(?:[✓✔☑☒●◉⦿★]|\[(?:correcta?|correct|x)\]|\((?:correcta?|correct)\))$/i;
+        const body = n.replace(start, '');
+        return { marked: start.test(n) || (!prefixOnly && end.test(n)),
+            text: (prefixOnly ? body : body.replace(end, '')).trim() };
+    }
+    const optionLabel = /^(?:\(([a-j])\)|([a-j])\s*(?:[.):]|[-–—]))\s*(.+)$/i;
     function parseLines(lines) {
-        const out = [], raws = lines.map(x => typeof x === 'string' ? { text: x } : x);
+        const out = [], raws = lines.map(x => typeof x === 'string'
+            ? { text: cleanLine(x) } : { ...x, text: cleanLine(x.text) }).filter(x => x.text);
+        // A restart at A distinguishes a new prompt from a wrapped answer.
+        function beforeOptions(index) {
+            const next = marker(raws[index + 1]?.text).text.match(optionLabel);
+            return next && (next[1] || next[2]).toUpperCase() === 'A';
+        }
         const keyMap = new Map();
         let inKey = false;
         for (const row of raws) {
@@ -59,7 +79,7 @@ const FolioImport = (() => {
             q.conflict = true;
             return;
         } q.labels.push(letter); q.options.push(text); q.marks.push(signals); }
-        for (const r of raws) {
+        for (const [index, r] of raws.entries()) {
             let t = normalize(r.text);
             if (!t)
                 continue;
@@ -67,48 +87,53 @@ const FolioImport = (() => {
                 finish();
                 break;
             }
-            const initial = marker(t);
+            const initial = marker(t, true);
             t = initial.text;
             const key = t.match(/^(?:respuesta(?:\s+correcta)?|soluci[oó]n|correct\s+answer|answer\s+key|answer|clave)\s*[:=]\s*([A-J])\b/i);
             if (key && q) {
                 q.key = key[1].toUpperCase();
                 continue;
             }
-            const question = t.match(/^(?:(?:pregunta|question)\s+)?(\d{1,5})\s*[).:\-]\s*(.*)$/i) || t.match(/^(?:pregunta|question)\s+(\d{1,5})\s+(.*)$/i);
+            const question = t.match(/^(?:(?:pregunta|question)\s*)?(\d{1,5})\s*(?:[.)]\s*[-–—]?|[:–—-])\s*(.*)$/i)
+                || t.match(/^(?:pregunta|question)\s+(\d{1,5})\s+(.*)$/i)
+                || t.match(/^\((\d{1,5})\)\s*(.*)$/);
             if (question) {
                 finish();
                 q = { number: Number(question[1]), text: question[2], options: [], labels: [], marks: [], key: null };
                 continue;
             }
-            // Word/PDF exports often put several labelled choices in the same paragraph.
-            const matches = [...t.matchAll(/(?:^|\s)([A-J])\s*[).:]\s*/gi)];
-            if (q && matches.length >= 2) {
-                for (let i = 0; i < matches.length; i++) {
-                    const start = matches[i].index + matches[i][0].length, end = i + 1 < matches.length ? matches[i + 1].index : t.length;
-                    const m = marker(t.slice(start, end));
-                    // A common line-level color is not evidence that every option is correct.
-                    pushOption(matches[i][1].toUpperCase(), m.text, optSignals({}, m.marked));
-                }
-                continue;
-            }
-            const option = t.match(/^([A-J])\s*[).:\-]\s*(.+)$/i);
-            if (option && q) {
-                const m = marker(option[2]);
-                pushOption(option[1].toUpperCase(), m.text, optSignals(r, initial.marked || m.marked));
-                continue;
-            }
-            if (!q && /^¿|^\w.{8,}\?$/.test(t)) {
+            const option = t.match(optionLabel);
+            const interrogative = /^¿|\?$/.test(t);
+            const startsBlock = beforeOptions(index) || (interrogative &&
+                (!q || [1, 2, 3].some(offset => beforeOptions(index + offset))));
+            if (!option && (!q || q.options.length >= 2) && startsBlock) {
+                finish();
                 q = { number: NaN, text: t, options: [], labels: [], marks: [], key: null };
+                continue;
+            }
+            if (q && option) {
+                // Multiple options may share a paragraph. Only split on consecutive
+                // labels, so a sentence ending in "A." is not an extra choice.
+                const labels = [...t.matchAll(/(?:^|\s)(?:\(([a-j])\)|([a-j])\s*[).:–—-])\s*/gi)];
+                const letter = m => (m[1] || m[2]).toUpperCase();
+                if (labels.length > 1 && labels.every((m, i) =>
+                    letter(m).charCodeAt(0) === letter(labels[0]).charCodeAt(0) + i)) {
+                    labels.forEach((label, i) => {
+                        const m = marker(t.slice(label.index + label[0].length, labels[i + 1]?.index));
+                        pushOption(letter(label), m.text, optSignals({}, m.marked || (i === 0 && initial.marked)));
+                    });
+                } else {
+                    const m = marker(option[3]);
+                    pushOption(letter(option), m.text, optSignals(r, initial.marked || m.marked));
+                }
                 continue;
             }
             if (q) {
                 if (q.options.length) {
                     const i = q.options.length - 1;
-                    q.options[i] += ' ' + t;
-                    if (r.mark)
-                        q.marks[i].push({ score: 90, why: String(r.mark) });
-                    if (r.color || r.highlight)
-                        q.marks[i].push({ score: 75, why: 'Color o resaltado' });
+                    const continuation = marker(t);
+                    q.options[i] += ' ' + continuation.text;
+                    q.marks[i].push(...optSignals(r, initial.marked || continuation.marked));
                 }
                 else
                     q.text += (q.text ? ' ' : '') + t;

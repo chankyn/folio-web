@@ -16,7 +16,7 @@ const APP_FILES = [
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
-    await cache.addAll(APP_FILES);
+    await cache.addAll(APP_FILES.map(path => new Request(path, { cache: 'reload' })));
     await self.skipWaiting();
   })());
 });

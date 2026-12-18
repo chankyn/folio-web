@@ -421,7 +421,21 @@
     byId('newDoc').onclick = () => addDoc(newDocument());
     byId('title').oninput = deferEditorSave;
     byId('editor').oninput = () => { deferEditorSave(); schedulePageViewUpdate(); };
-    byId('duplicate').onclick = () => addDoc({ ...structuredClone(active()), id: createId(), path: undefined, title: active().title + ' (copia)', updated: Date.now() });
+    byId('duplicate').onclick = () => {
+        saveEditor();
+        const source = active();
+        const copy = { ...structuredClone(source), id: createId(), path: undefined, title: source.title + ' (copia)', updated: Date.now() };
+        if (source.examRole === 'exam') {
+            const key = findSolutionDocument(source);
+            copy.examId = createId();
+            if (key)
+                state.docs.unshift({ ...structuredClone(key), id: createId(), path: undefined,
+                    title: copy.title + ' · ' + t('Solucionario'), examId: copy.examId, updated: copy.updated });
+        } else if (source.examRole === 'answer-key') {
+            delete copy.examId;
+        }
+        addDoc(copy);
+    };
     byId('rename').onclick = () => { byId('title').focus(); byId('title').select(); };
     byId('deleteDoc').onclick = () => {
         if (!confirm('¿Eliminar este documento?'))
@@ -946,14 +960,14 @@
     }
     function findSolutionDocument(doc) {
         const linked = doc.examId && state.docs.find(candidate => candidate.id !== doc.id && candidate.examId === doc.examId && candidate.examRole === 'answer-key');
-        if (linked)
+        if (doc.examId)
             return linked;
         const titles = [`${doc.title} · ${t('Solucionario')}`, `${doc.title} · Solucionario`, `${doc.title} · Answer key`];
         return state.docs.find(candidate => candidate.id !== doc.id && titles.includes(candidate.title));
     }
     function findExamDocument(solution) {
         const linked = solution.examId && state.docs.find(candidate => candidate.id !== solution.id && candidate.examId === solution.examId && candidate.examRole === 'exam');
-        if (linked)
+        if (solution.examId)
             return linked;
         for (const suffix of [' · Solucionario', ' · Answer key']) {
             if (solution.title.endsWith(suffix)) {
@@ -1035,85 +1049,163 @@
         });
         slots.forEach((slot, index) => slot.replaceWith(reordered[index]));
     }
+    // Avoid a visibly unchanged order, including for two-choice questions.
+    function changedOrder(values) {
+        if (values.length < 2)
+            return values.slice();
+        for (let attempt = 0; attempt < 12; attempt++) {
+            const result = shuffle(values);
+            if (result.some((value, i) => value !== values[i]))
+                return result;
+        }
+        return values.slice(1).concat(values[0]);
+    }
+    // Older Folio exams stored a bold prompt followed by one paragraph
+    // containing all options, separated by line breaks.
+    function upgradeExamBlocks(body) {
+        for (const prompt of body.querySelectorAll('p[data-question-number]')) {
+            if (prompt.closest('.exam-item'))
+                continue;
+            const answers = prompt.nextElementSibling;
+            const heading = prompt.querySelector('b, strong');
+            if (!heading || answers?.tagName !== 'P' || answers.hasAttribute('data-question-number'))
+                return false;
+            const first = heading.firstChild;
+            const prefix = first?.textContent.match(/^\s*\d+\.\s*/);
+            if (!prefix || first.nodeType !== 3)
+                return false;
+            const block = document.createElement('div');
+            block.className = 'exam-item';
+            const marker = document.createElement('span');
+            marker.className = 'exam-marker';
+            marker.textContent = prefix[0];
+            first.textContent = first.textContent.slice(prefix[0].length);
+            heading.prepend(marker);
+            prompt.replaceWith(block);
+            block.append(prompt);
+            let option, count = 0, lineStart = true;
+            for (const node of [...answers.childNodes]) {
+                if (node.nodeName === 'BR') {
+                    lineStart = true;
+                    continue;
+                }
+                const label = lineStart && node.nodeType === 3 && node.textContent.match(/^([a-z])\)\s*/i);
+                if (label && label[1].toLowerCase() === String.fromCharCode(97 + count)) {
+                    option = document.createElement('p');
+                    const badge = marker.cloneNode(false);
+                    badge.textContent = label[0];
+                    option.append(badge);
+                    block.append(option);
+                    node.textContent = node.textContent.slice(label[0].length);
+                    count++;
+                } else if (!option || label) {
+                    return false;
+                } else if (lineStart) {
+                    option.append(document.createElement('br'));
+                }
+                option.append(node);
+                lineStart = false;
+            }
+            answers.remove();
+        }
+        return true;
+    }
+    function correctIndex(entry, options) {
+        const index = answerKeyLetter(entry);
+        if (!options[index])
+            return -1;
+        // The text can recover the answer after a manual reorder in the editor.
+        const normalize = text => text.replace(/\s+/g, ' ').trim();
+        const label = entry.querySelector('b, strong');
+        let answer = '';
+        for (let node = label.nextSibling; node && node.nodeName !== 'BR'; node = node.nextSibling)
+            answer += node.textContent;
+        const expected = normalize(answer);
+        if (!expected)
+            return index;
+        const texts = options.map(option => {
+            const copy = option.cloneNode(true);
+            copy.querySelector('.exam-marker').remove();
+            for (const br of copy.querySelectorAll('br'))
+                br.replaceWith(document.createTextNode(' '));
+            return normalize(copy.textContent);
+        });
+        if (texts[index] === expected)
+            return index;
+        return texts.indexOf(expected) === texts.lastIndexOf(expected) ? texts.indexOf(expected) : -1;
+    }
     function shuffleDocumentQuestions() {
         saveEditor();
-        let doc = active();
-        if (doc.examRole === 'answer-key') {
-            const exam = findExamDocument(doc);
-            if (exam) {
-                state.active = exam.id;
-                loadEditor();
-                doc = exam;
-            }
-        }
-        const editor = byId('editor');
-        const items = [...editor.querySelectorAll(':scope > .exam-item')].map((item, index) => {
-            const prompt = item.querySelector(':scope > p:first-child');
-            const options = [...item.querySelectorAll(':scope > p')].slice(1);
-            return prompt && options.length ? { item, prompt, options, number: questionBlockNumber(item, index + 1) } : null;
-        }).filter(Boolean);
-        if (!items.length)
+        const current = active();
+        const fromKey = current.examRole === 'answer-key';
+        const doc = fromKey ? findExamDocument(current) : current;
+        const invalid = () => toast('Revisa las preguntas y el solucionario. No se ha modificado el examen.');
+        if (!doc || (doc.examId && ['exam', 'answer-key'].some(role =>
+            state.docs.filter(d => d.examId === doc.examId && d.examRole === role).length > 1)))
+            return invalid();
+        const solution = fromKey ? current : findSolutionDocument(doc);
+        // Work on detached copies. Commit both documents only after full validation.
+        const body = document.createElement('div');
+        body.innerHTML = doc.html;
+        if (!upgradeExamBlocks(body))
+            return invalid();
+        const blocks = [...body.querySelectorAll('.exam-item')];
+        if (!blocks.length)
             return toast('No se encontraron preguntas del examen para aleatorizar.');
-
-        const solution = findSolutionDocument(doc);
-        const keyBody = solution ? new DOMParser().parseFromString(solution.html, 'text/html').body : null;
-        const keyById = new Map(), keyByNumber = new Map();
-        if (keyBody) {
-            for (const entry of keyBody.querySelectorAll(':scope > p')) {
-                const id = entry.getAttribute('data-question-id');
-                const number = answerKeyNumber(entry);
-                if (id)
-                    keyById.set(id, entry);
-                if (number !== null)
-                    keyByNumber.set(number, entry);
+        const keyBody = document.createElement('div');
+        keyBody.innerHTML = solution?.html || '';
+        const entries = [...keyBody.querySelectorAll('p')].filter(p =>
+            p.hasAttribute('data-question-id') || answerKeyLetter(p) >= 0);
+        const remaining = new Set(entries);
+        const items = [];
+        for (const [i, item] of blocks.entries()) {
+            const [prompt, ...options] = item.querySelectorAll(':scope > p');
+            if (item.parentElement.closest('.exam-item') || options.length < 2 ||
+                ![prompt, ...options].every(p => p.querySelector('.exam-marker')))
+                return invalid();
+            const number = questionBlockNumber(item, i + 1);
+            let entry = null, correct = -1;
+            if (solution) {
+                const id = prompt.getAttribute('data-question-id');
+                const candidates = [...remaining].filter(p => !id || !p.dataset.questionId || p.dataset.questionId === id);
+                const numbered = candidates.filter(p => answerKeyNumber(p) === number);
+                entry = numbered.length === 1 ? numbered[0] :
+                    candidates.length === 1 && id && candidates[0].dataset.questionId === id ? candidates[0] : null;
+                if (!entry || (correct = correctIndex(entry, options)) < 0)
+                    return invalid();
+                remaining.delete(entry);
             }
+            items.push({ item, prompt, options, entry, correct, number });
         }
-        for (const item of items) {
-            const id = item.prompt.getAttribute('data-question-id');
-            item.keyEntry = (id && keyById.get(id)) || keyByNumber.get(item.number) || null;
-            const correct = answerKeyLetter(item.keyEntry);
-            item.correctOption = correct >= 0 ? item.options[correct] : null;
-            item.originalCorrectLetter = correct;
-            item.options = shuffle(item.options);
-            for (const [index, option] of item.options.entries()) {
-                const marker = option.querySelector('.exam-marker');
-                if (marker)
-                    marker.textContent = `${String.fromCharCode(97 + index)}) `;
-            }
-            if (item.correctOption)
-                item.correctLetter = item.options.indexOf(item.correctOption);
-        }
-
-        const randomized = shuffle(items);
-        const numbers = items.map(item => item.number).sort((a, b) => a - b);
-        replaceAtExistingPositions(items.map(item => item.item), randomized.map(item => item.item));
-        randomized.forEach((item, index) => {
+        if (remaining.size || new Set(items.map(x => x.number)).size !== items.length)
+            return invalid();
+        const randomized = changedOrder(items);
+        const numbers = items.map(x => x.number).sort((a, b) => a - b);
+        replaceAtExistingPositions(blocks, randomized.map(x => x.item));
+        if (solution)
+            replaceAtExistingPositions(entries, randomized.map(x => x.entry));
+        randomized.forEach(({ prompt, options, entry, correct }, index) => {
             const number = numbers[index];
-            item.prompt.setAttribute('data-question-number', String(number));
-            const marker = item.prompt.querySelector('.exam-marker');
-            if (marker)
-                marker.textContent = `${number}. `;
-            if (item.keyEntry) {
-                item.keyEntry.setAttribute('data-question-number', String(number));
-                const label = item.keyEntry.querySelector('b, strong');
-                if (label && (item.correctLetter !== undefined || item.originalCorrectLetter >= 0)) {
-                    const letter = item.correctLetter ?? item.originalCorrectLetter;
-                    label.textContent = `${number}. ${String.fromCharCode(97 + letter)})`;
-                }
+            prompt.setAttribute('data-question-number', String(number));
+            prompt.querySelector('.exam-marker').textContent = `${number}. `;
+            const order = changedOrder(options);
+            replaceAtExistingPositions(options, order);
+            order.forEach((option, i) => {
+                option.querySelector('.exam-marker').textContent = `${String.fromCharCode(97 + i)}) `;
+            });
+            if (entry) {
+                entry.setAttribute('data-question-number', String(number));
+                const letter = String.fromCharCode(97 + order.indexOf(options[correct]));
+                entry.querySelector('b, strong').textContent = `${number}. ${letter})`;
             }
-            for (const option of item.options)
-                item.item.append(option);
         });
-        if (keyBody) {
-            const matchedEntries = new Set(items.map(item => item.keyEntry).filter(entry => entry?.parentElement === keyBody));
-            const keyPositions = [...keyBody.children].filter(entry => matchedEntries.has(entry));
-            const keyOrder = randomized.map(item => item.keyEntry).filter(entry => keyPositions.includes(entry));
-            replaceAtExistingPositions(keyPositions, keyOrder);
+        doc.html = body.innerHTML;
+        doc.updated = Date.now();
+        if (solution) {
             solution.html = keyBody.innerHTML;
-            solution.updated = Date.now();
+            solution.updated = doc.updated;
         }
-        editor.dispatchEvent(new Event('input', { bubbles: true }));
-        saveEditor();
+        loadEditor();
         renderDocs();
         renderTabs();
         persist();
