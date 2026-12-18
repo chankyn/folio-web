@@ -682,7 +682,8 @@ small {
 .qactions button {
   padding: 7px 9px;
 }
-.qactions .add-question {
+.qactions .add-question,
+.qactions .add-question-shuffled {
   white-space: nowrap;
 }
 .empty {

@@ -796,7 +796,7 @@
         for (const q of filtered.slice(bankPage * pageSize, (bankPage + 1) * pageSize)) {
             const row = document.createElement('div');
             row.className = 'question';
-            row.innerHTML = `<div class="question-main"><h3>${escapeHTML(q.text)}</h3><small class="question-id">ID: <code data-no-translate>${escapeHTML(q.displayId)}</code></small><div class="chips"><span class="chip" data-no-translate>${escapeHTML(q.topic)}</span><span class="chip">${escapeHTML(q.difficulty)}</span><span class="chip correct">${q.options.length} respuestas</span></div><div class="qanswers">${q.options.map((a, i) => `<div class="${a.id === q.correct ? 'correcttext' : ''}">${String.fromCharCode(97 + i)}. ${escapeHTML(a.text)}${a.id === q.correct ? ' ✓' : ''}</div>`).join('')}</div></div><div class="qactions"><button title="Editar pregunta">Editar</button><button title="Eliminar pregunta" class="danger">Eliminar</button><button class="add-question outline" title="${escapeHTML(t('＋ Añadir al documento'))}">${escapeHTML(t('＋ Añadir al documento'))}</button></div>`;
+            row.innerHTML = `<div class="question-main"><h3>${escapeHTML(q.text)}</h3><small class="question-id">ID: <code data-no-translate>${escapeHTML(q.displayId)}</code></small><div class="chips"><span class="chip" data-no-translate>${escapeHTML(q.topic)}</span><span class="chip">${escapeHTML(q.difficulty)}</span><span class="chip correct">${q.options.length} respuestas</span></div><div class="qanswers">${q.options.map((a, i) => `<div class="${a.id === q.correct ? 'correcttext' : ''}">${String.fromCharCode(97 + i)}. ${escapeHTML(a.text)}${a.id === q.correct ? ' ✓' : ''}</div>`).join('')}</div></div><div class="qactions"><button title="Editar pregunta">Editar</button><button title="Eliminar pregunta" class="danger">Eliminar</button><button class="add-question outline" title="${escapeHTML(t('＋ Añadir al documento'))}">${escapeHTML(t('＋ Añadir al documento'))}</button><button class="add-question-shuffled outline" title="${escapeHTML(t('＋ Añadir con respuestas mezcladas'))}">${escapeHTML(t('＋ Añadir con respuestas mezcladas'))}</button></div>`;
             row.querySelectorAll('button')[0].onclick = () => openQuestion(q);
             row.querySelectorAll('button')[1].onclick = () => {
                 if (confirm('¿Eliminar esta pregunta del banco?')) {
@@ -807,6 +807,7 @@
                 }
             };
             row.querySelectorAll('button')[2].onclick = () => addQuestionFromBank(q);
+            row.querySelectorAll('button')[3].onclick = () => addQuestionFromBank(q, false, true);
             byId('questions').append(row);
         }
         if (filtered.length > pageSize) {
@@ -962,7 +963,7 @@
         }
         return null;
     }
-    function addQuestionFromBank(q, atSelection = false) {
+    function addQuestionFromBank(q, atSelection = false, shuffleAnswers = false) {
         saveEditor();
         let doc = active();
         if (doc.examRole === 'answer-key') {
@@ -974,7 +975,8 @@
             }
         }
         const editor = byId('editor'), number = nextQuestionNumber(editor);
-        const markup = questionHTML(q, number);
+        const options = shuffleAnswers ? shuffle(q.options) : q.options.slice();
+        const markup = questionHTML(q, number, options);
         if (atSelection)
             insert(markup);
         else {
@@ -997,7 +999,7 @@
             solution.examRole = 'answer-key';
             state.docs.unshift(solution);
         }
-        solution.html += answerKeyHTML(q, number);
+        solution.html += answerKeyHTML(q, number, options);
         solution.updated = Date.now();
         renderDocs();
         renderTabs();
@@ -1005,6 +1007,119 @@
         persist();
         toast('Pregunta añadida al documento y al solucionario.');
     }
+    function questionBlockNumber(item, fallback) {
+        const prompt = item.querySelector(':scope > p:first-child');
+        const stored = Number(prompt?.getAttribute('data-question-number'));
+        if (Number.isSafeInteger(stored) && stored > 0)
+            return stored;
+        const marker = prompt?.querySelector('.exam-marker');
+        const match = (marker?.textContent || prompt?.textContent || '').match(/^\s*(\d+)\.\s*/);
+        return match ? Number(match[1]) : fallback;
+    }
+    function answerKeyNumber(entry) {
+        const stored = Number(entry.getAttribute('data-question-number'));
+        if (Number.isSafeInteger(stored) && stored > 0)
+            return stored;
+        const match = entry.querySelector('b, strong')?.textContent.match(/^\s*(\d+)\.\s*/);
+        return match ? Number(match[1]) : null;
+    }
+    function answerKeyLetter(entry) {
+        const match = entry?.querySelector('b, strong')?.textContent.match(/^\s*\d+\.\s*([a-z])\)/i);
+        return match ? match[1].toLowerCase().charCodeAt(0) - 97 : -1;
+    }
+    function replaceAtExistingPositions(existing, reordered) {
+        const slots = existing.map(element => {
+            const slot = document.createComment('');
+            element.replaceWith(slot);
+            return slot;
+        });
+        slots.forEach((slot, index) => slot.replaceWith(reordered[index]));
+    }
+    function shuffleDocumentQuestions() {
+        saveEditor();
+        let doc = active();
+        if (doc.examRole === 'answer-key') {
+            const exam = findExamDocument(doc);
+            if (exam) {
+                state.active = exam.id;
+                loadEditor();
+                doc = exam;
+            }
+        }
+        const editor = byId('editor');
+        const items = [...editor.querySelectorAll(':scope > .exam-item')].map((item, index) => {
+            const prompt = item.querySelector(':scope > p:first-child');
+            const options = [...item.querySelectorAll(':scope > p')].slice(1);
+            return prompt && options.length ? { item, prompt, options, number: questionBlockNumber(item, index + 1) } : null;
+        }).filter(Boolean);
+        if (!items.length)
+            return toast('No se encontraron preguntas del examen para aleatorizar.');
+
+        const solution = findSolutionDocument(doc);
+        const keyBody = solution ? new DOMParser().parseFromString(solution.html, 'text/html').body : null;
+        const keyById = new Map(), keyByNumber = new Map();
+        if (keyBody) {
+            for (const entry of keyBody.querySelectorAll(':scope > p')) {
+                const id = entry.getAttribute('data-question-id');
+                const number = answerKeyNumber(entry);
+                if (id)
+                    keyById.set(id, entry);
+                if (number !== null)
+                    keyByNumber.set(number, entry);
+            }
+        }
+        for (const item of items) {
+            const id = item.prompt.getAttribute('data-question-id');
+            item.keyEntry = (id && keyById.get(id)) || keyByNumber.get(item.number) || null;
+            const correct = answerKeyLetter(item.keyEntry);
+            item.correctOption = correct >= 0 ? item.options[correct] : null;
+            item.originalCorrectLetter = correct;
+            item.options = shuffle(item.options);
+            for (const [index, option] of item.options.entries()) {
+                const marker = option.querySelector('.exam-marker');
+                if (marker)
+                    marker.textContent = `${String.fromCharCode(97 + index)}) `;
+            }
+            if (item.correctOption)
+                item.correctLetter = item.options.indexOf(item.correctOption);
+        }
+
+        const randomized = shuffle(items);
+        const numbers = items.map(item => item.number).sort((a, b) => a - b);
+        replaceAtExistingPositions(items.map(item => item.item), randomized.map(item => item.item));
+        randomized.forEach((item, index) => {
+            const number = numbers[index];
+            item.prompt.setAttribute('data-question-number', String(number));
+            const marker = item.prompt.querySelector('.exam-marker');
+            if (marker)
+                marker.textContent = `${number}. `;
+            if (item.keyEntry) {
+                item.keyEntry.setAttribute('data-question-number', String(number));
+                const label = item.keyEntry.querySelector('b, strong');
+                if (label && (item.correctLetter !== undefined || item.originalCorrectLetter >= 0)) {
+                    const letter = item.correctLetter ?? item.originalCorrectLetter;
+                    label.textContent = `${number}. ${String.fromCharCode(97 + letter)})`;
+                }
+            }
+            for (const option of item.options)
+                item.item.append(option);
+        });
+        if (keyBody) {
+            const matchedEntries = new Set(items.map(item => item.keyEntry).filter(entry => entry?.parentElement === keyBody));
+            const keyPositions = [...keyBody.children].filter(entry => matchedEntries.has(entry));
+            const keyOrder = randomized.map(item => item.keyEntry).filter(entry => keyPositions.includes(entry));
+            replaceAtExistingPositions(keyPositions, keyOrder);
+            solution.html = keyBody.innerHTML;
+            solution.updated = Date.now();
+        }
+        editor.dispatchEvent(new Event('input', { bubbles: true }));
+        saveEditor();
+        renderDocs();
+        renderTabs();
+        persist();
+        toast('Preguntas y respuestas aleatorizadas.');
+    }
+    byId('shuffleDocumentQuestions').onclick = shuffleDocumentQuestions;
     byId('insertQuestion').onclick = () => {
         byId('pickList').replaceChildren();
         if (!state.bank.length)
