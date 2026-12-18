@@ -35,10 +35,12 @@ test('Los módulos de dominio se cargan antes del editor', () => {
   assert.ok(app > html.indexOf('src="exam-planner.js"'));
 });
 
-test('El diseño incluye controles de página, numeración y aleatorización', () => {
+test('El diseño incluye controles de página, numeración y formato de preguntas', () => {
   assert.match(html, /<select id="pageViewMode"/);
   assert.match(html, /<select id="pageNumberFormat"/);
   assert.match(html, /id="pageSurfaces"/);
+  assert.match(html, /id="openQuestionFormat"/);
+  assert.match(html, /id="questionFormatDialog"/);
   assert.match(html, /id="shuffleDocumentQuestions"/);
 });
 

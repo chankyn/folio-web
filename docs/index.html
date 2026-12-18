@@ -135,7 +135,7 @@
 <div class="tools hidden" id="insertTools"><div class="group wide">
 <div class="toolrow">
 <button id="addTable">▦ Tabla</button><button id="addImage">▧ Imagen</button><button id="addEquation" title="Insertar una ecuación matemática visual">∑ Ecuación</button><button id="pagePreview" title="Ver las páginas A4 antes de imprimir">▤ Ver páginas</button><button id="pageBreak">↵ Salto de página</button><button id="rule">― Línea horizontal</button><button id="insertQuestion">＋ Pregunta del banco</button>
-</div><div class="toolrow"><button id="shuffleDocumentQuestions">Aleatorizar preguntas y respuestas</button>
+</div><div class="toolrow"><button id="openQuestionFormat">Formato de preguntas</button><button id="shuffleDocumentQuestions">Aleatorizar preguntas y respuestas</button>
 </div>
 <small>Elementos del documento</small>
 </div></div>
@@ -324,6 +324,21 @@
 <button class="close" data-close="pickDialog">×</button>
 </div>
 <div id="pickList"></div></dialog>
+<dialog id="questionFormatDialog"><form id="questionFormatForm">
+<div class="dialoghead">
+<h2>Formato de preguntas</h2>
+<button type="button" class="close" data-close="questionFormatDialog">×</button>
+</div>
+<p>Estos ajustes se aplicarán a todas las preguntas del documento.</p>
+<label class="check"><input type="checkbox" id="documentExamBold">Enunciados en negrita</label>
+<div class="fieldrow">
+<label>Entre enunciado y opciones (pt)<input id="documentOptionGap" type="number" min="0" max="72" step="1" value="0" required></label>
+<label>Entre preguntas (pt)<input id="documentQuestionGap" type="number" min="0" max="72" step="1" value="10" required></label>
+</div>
+<div class="dialogfoot">
+<button type="button" class="outline" data-close="questionFormatDialog">Cancelar</button><button type="submit" class="primary">Aplicar al documento</button>
+</div>
+</form></dialog>
 <dialog id="recoveryDialog" class="recovery-dialog"><div class="dialoghead">
 <h2>Historial de recuperación</h2>
 <button id="closeRecovery" class="close" aria-label="Cerrar">×</button>

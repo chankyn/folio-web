@@ -1212,6 +1212,72 @@
         toast('Preguntas y respuestas aleatorizadas.');
     }
     byId('shuffleDocumentQuestions').onclick = shuffleDocumentQuestions;
+    function questionFormatDraft() {
+        const body = document.createElement('div');
+        body.innerHTML = byId('editor').innerHTML;
+        if (!upgradeExamBlocks(body))
+            return null;
+        const blocks = [...body.querySelectorAll('.exam-item')].filter(item =>
+            !item.parentElement.closest('.exam-item') && item.querySelector(':scope > p:first-child'));
+        return { body, blocks };
+    }
+    function promptIsBold(prompt) {
+        const wrapper = prompt.firstElementChild;
+        return Boolean(prompt.style.fontWeight === 'bold' || Number.parseInt(prompt.style.fontWeight, 10) >= 600 ||
+            (prompt.children.length === 1 && ['B', 'STRONG'].includes(wrapper?.tagName) && wrapper.querySelector('.exam-marker')));
+    }
+    function questionGapValue(item, property, fallback) {
+        const match = item.style.getPropertyValue(property).trim().match(/^(\d{1,2})pt$/);
+        return match ? match[1] : fallback;
+    }
+    byId('openQuestionFormat').onclick = () => {
+        saveEditor();
+        const draft = questionFormatDraft();
+        if (!draft)
+            return toast('No se pudo interpretar el formato de las preguntas del documento.');
+        if (!draft.blocks.length)
+            return toast('No se encontraron preguntas con formato editable en este documento.');
+        const first = draft.blocks[0], prompt = first.querySelector(':scope > p:first-child');
+        byId('documentExamBold').checked = promptIsBold(prompt);
+        byId('documentOptionGap').value = questionGapValue(first, '--option-gap', '0');
+        byId('documentQuestionGap').value = questionGapValue(first, '--question-gap', '10');
+        byId('questionFormatDialog').showModal();
+    };
+    byId('questionFormatForm').onsubmit = ev => {
+        ev.preventDefault();
+        const optionGap = byId('documentOptionGap'), questionGap = byId('documentQuestionGap');
+        if (!optionGap.reportValidity() || !questionGap.reportValidity())
+            return;
+        const draft = questionFormatDraft();
+        if (!draft)
+            return toast('No se pudo interpretar el formato de las preguntas del documento.');
+        if (!draft.blocks.length)
+            return toast('No se encontraron preguntas con formato editable en este documento.');
+        const bold = byId('documentExamBold').checked;
+        for (const item of draft.blocks) {
+            item.style.setProperty('--option-gap', `${optionGap.valueAsNumber}pt`);
+            item.style.setProperty('--question-gap', `${questionGap.valueAsNumber}pt`);
+            const prompt = item.querySelector(':scope > p:first-child');
+            const wrapper = prompt.firstElementChild;
+            if (!bold && prompt.children.length === 1 &&
+                ['B', 'STRONG'].includes(wrapper?.tagName) && wrapper.querySelector('.exam-marker')) {
+                while (wrapper.firstChild)
+                    prompt.insertBefore(wrapper.firstChild, wrapper);
+                wrapper.remove();
+            }
+            if (bold)
+                prompt.style.fontWeight = 'bold';
+            else
+                prompt.style.removeProperty('font-weight');
+        }
+        byId('editor').innerHTML = draft.body.innerHTML;
+        byId('editor').dispatchEvent(new Event('input', { bubbles: true }));
+        saveEditor();
+        renderDocs();
+        persist();
+        byId('questionFormatDialog').close();
+        toast('Formato de preguntas aplicado al documento.');
+    };
     byId('insertQuestion').onclick = () => {
         byId('pickList').replaceChildren();
         if (!state.bank.length)

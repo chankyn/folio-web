@@ -1,7 +1,7 @@
 'use strict';
 
 // Solo almacenamos el código de Folio. Los documentos nunca salen de IndexedDB.
-const CACHE_NAME = 'folio-web-assets-v1.0.5';
+const CACHE_NAME = 'folio-web-assets-v1.0.6';
 const PREVIOUS_CACHE_PREFIXES = ['folio-web-static-', 'folio-web-assets-'];
 const APP_FILES = [
   './', './index.html', './style.css', './i18n.js',
