@@ -563,7 +563,8 @@
         style.id = 'printLayout';
         document.getElementById('printLayout')?.remove();
         const margin = Math.min(4, Math.max(1, Number(s.margin) || 2.5));
-        style.textContent = '@page {size: ' + (s.paper === 'letter' ? 'letter' : 'A4') + ' ' + (s.orientation === 'landscape' ? 'landscape' : 'portrait') + '; margin: ' + margin + 'cm;}';
+        const pageNumber = s.pageNumbers === false ? '' : '@bottom-center {content: counter(page); font: 9pt sans-serif; color: #748094;}';
+        style.textContent = '@page {size: ' + (s.paper === 'letter' ? 'letter' : 'A4') + ' ' + (s.orientation === 'landscape' ? 'landscape' : 'portrait') + '; margin: ' + margin + 'cm;' + pageNumber + '}';
         document.head.append(style);
         window.print();
     }
