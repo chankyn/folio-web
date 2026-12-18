@@ -2,7 +2,7 @@
 // Read-only A4 paginated layout. Editing remains a continuous, contenteditable document;
 // this preview measures browser layout and splits long text paragraphs preserving inline markup.
 const FolioPages = (() => {
-    const size = s => { let pair = s.paper === 'letter' ? [816, 1056] : [794, 1123]; return s.orientation === 'landscape' ? pair.reverse() : pair; };
+    const size = s => { let pair = s.paper === 'letter' ? [816, 1056] : [793.7, 1122.52]; return s.orientation === 'landscape' ? pair.reverse() : pair; };
     function paginate(editor, settings, container) {
         container.replaceChildren();
         const [w, h] = size(settings), pad = (Number(settings.margin) || 2.5) * 37.795, innerW = w - pad * 2, innerH = h - pad * 2;

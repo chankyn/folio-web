@@ -1319,9 +1319,42 @@ dialog::backdrop {
   color: #748094;
   font-size: 11px;
 }
+#printPages {
+  display: none;
+}
 @media print {
   .pagesdialog,.mathdialog {
     display: none !important;
+  }
+  body.printing-pages {
+    display: block !important;
+    width: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: white !important;
+  }
+  body.printing-pages > :not(#printPages) {
+    display: none !important;
+  }
+  #printPages {
+    display: flex !important;
+    align-items: flex-start !important;
+    gap: 0 !important;
+    min-width: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+  }
+  #printPages .folio-preview-page {
+    flex-shrink: 0;
+    box-shadow: none;
+    break-after: page;
+    page-break-after: always;
+  }
+  #printPages .folio-preview-page:last-child {
+    break-after: auto;
+    page-break-after: auto;
   }
 }
 .import-pager {

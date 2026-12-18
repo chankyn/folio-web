@@ -226,7 +226,7 @@
     const settingControls = { paper: 'paper', orientation: 'orientation', margin: 'margin', spacing: 'spacing', baseFont: 'font', baseSize: 'size', pageNumbers: 'pageNumbers' };
     function applySettings() {
         const s = active().settings = { ...defaults, ...active().settings };
-        const portrait = s.paper === 'letter' ? [816, 1056] : [794, 1123];
+        const portrait = s.paper === 'letter' ? [816, 1056] : [793.7, 1122.52];
         const [w, h] = s.orientation === 'landscape' ? portrait.slice().reverse() : portrait;
         const sheet = byId('paperSheet'), ed = byId('editor');
         sheet.style.width = w + 'px';
@@ -559,14 +559,30 @@
     function fileName(s) { return String(s).replace(/[\\/:*?"<>|]/g, '-').trim() || 'documento'; }
     function printDocument() {
         saveEditor();
-        const s = active().settings, style = document.createElement('style');
+        const s = active().settings, style = document.createElement('style'), printPages = document.createElement('div');
         style.id = 'printLayout';
         document.getElementById('printLayout')?.remove();
-        const margin = Math.min(4, Math.max(1, Number(s.margin) || 2.5));
-        const pageNumber = s.pageNumbers === false ? '' : '@bottom-center {content: counter(page); font: 9pt sans-serif; color: #748094;}';
-        style.textContent = '@page {size: ' + (s.paper === 'letter' ? 'letter' : 'A4') + ' ' + (s.orientation === 'landscape' ? 'landscape' : 'portrait') + '; margin: ' + margin + 'cm;' + pageNumber + '}';
-        document.head.append(style);
-        window.print();
+        printPages.id = 'printPages';
+        printPages.className = 'pages-content';
+        document.body.append(printPages);
+        const cleanup = () => {
+            document.body.classList.remove('printing-pages');
+            printPages.remove();
+            style.remove();
+        };
+        try {
+            FolioPages.paginate(byId('editor'), s, printPages);
+            style.textContent = '@page {size: ' + (s.paper === 'letter' ? 'letter' : 'A4') + ' ' + (s.orientation === 'landscape' ? 'landscape' : 'portrait') + '; margin: 0;}';
+            document.head.append(style);
+            document.body.classList.add('printing-pages');
+            window.addEventListener('afterprint', cleanup, { once: true });
+            window.print();
+        }
+        catch (err) {
+            window.removeEventListener('afterprint', cleanup);
+            cleanup();
+            toast('No se pudo preparar la impresión: ' + err.message);
+        }
     }
     byId('printDoc').onclick = printDocument;
     byId('download').onclick = printDocument;
