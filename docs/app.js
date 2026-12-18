@@ -990,14 +990,41 @@
         }
         const editor = byId('editor'), number = nextQuestionNumber(editor);
         const options = shuffleAnswers ? shuffle(q.options) : q.options.slice();
-        const markup = questionHTML(q, number, options);
-        if (atSelection)
-            insert(markup);
-        else {
-            editor.insertAdjacentHTML('beforeend', cleanHTML(markup));
-            editor.dispatchEvent(new Event('input', { bubbles: true }));
-            saveEditor();
-        }
+        // insertHTML can merge the first paragraph into the current line
+        // and discard the wrapper that holds the question spacing.
+        const holder = document.createElement('div');
+        holder.innerHTML = cleanHTML(questionHTML(q, number, options));
+        const block = holder.firstElementChild;
+        const format = doc.settings?.questionFormat;
+        if (format && [format.option, format.question].every(n => Number.isInteger(n) && n >= 0 && n <= 72))
+            applyQuestionStyle(block, format);
+        if (atSelection && selection && editor.contains(selection.startContainer)) {
+            const range = selection.cloneRange();
+            range.collapse(true);
+            let line = range.startContainer;
+            while (line !== editor && line.parentNode !== editor)
+                line = line.parentNode;
+            if (line === editor || line.nodeType === 3)
+                range.insertNode(block);
+            else if (line.matches('p, div:not(.exam-item):not(.pagebreak)') && !line.querySelector('.exam-item, table, ul, ol')) {
+                range.setEnd(line, line.childNodes.length);
+                const tail = line.cloneNode(false);
+                tail.append(range.extractContents());
+                line.after(block);
+                const hasContent = el => el.textContent.trim() || el.querySelector('img, .folio-equation, [data-pagebreak]');
+                if (hasContent(tail))
+                    block.after(tail);
+                if (!hasContent(line) && !line.querySelector('br, hr'))
+                    line.remove();
+            } else
+                line.after(block);
+        } else
+            editor.append(block);
+        selection = document.createRange();
+        selection.setStartAfter(block);
+        selection.collapse(true);
+        editor.dispatchEvent(new Event('input', { bubbles: true }));
+        saveEditor();
         const existingSolution = findSolutionDocument(doc);
         const examId = doc.examId || existingSolution?.examId || createId();
         doc.examId = examId;
@@ -1213,69 +1240,166 @@
     }
     byId('shuffleDocumentQuestions').onclick = shuffleDocumentQuestions;
     function questionFormatDraft() {
-        const body = document.createElement('div');
-        body.innerHTML = byId('editor').innerHTML;
-        if (!upgradeExamBlocks(body))
-            return null;
+        const body = byId('editor').cloneNode(true);
+        // Repair flattened bank insertions and migrate old two-paragraph
+        // questions independently. Never consume a neighbouring question.
+        let skipped = 0;
+        const originals = new Map();
+        for (const prompt of body.querySelectorAll('p')) {
+            if (prompt.closest('.exam-item') || !/^\s*\d+\./.test(prompt.textContent))
+                continue;
+            const tagged = prompt.matches('[data-question-number], [data-question-id]') ||
+                prompt.querySelector('.exam-marker');
+            const answers = [];
+            let next = prompt.nextElementSibling;
+            while (next?.tagName === 'P' && !next.hasAttribute('data-question-number') &&
+                next.textContent.trimStart().toLowerCase().startsWith(String.fromCharCode(97 + answers.length) + ')')) {
+                answers.push(next);
+                next = next.nextElementSibling;
+            }
+            if (answers.length >= 2) {
+                const item = document.createElement('div');
+                item.className = 'exam-item';
+                const lines = [prompt, ...answers].map(line => line.cloneNode(true));
+                const complete = lines.every((line, i) => {
+                    if (line.querySelector('.exam-marker'))
+                        return true;
+                    let node = line.firstChild;
+                    while (node?.nodeType === 1)
+                        node = node.firstChild;
+                    const prefix = node?.textContent.match(i ? /^\s*[a-z]\)\s*/i : /^\s*\d+\.\s*/);
+                    if (!prefix || node.nodeType !== 3)
+                        return false;
+                    const marker = document.createElement('span');
+                    marker.className = 'exam-marker';
+                    marker.textContent = prefix[0];
+                    node.textContent = node.textContent.slice(prefix[0].length);
+                    node.before(marker);
+                    return true;
+                });
+                if (complete) {
+                    item.append(...lines);
+                    originals.set(item, [prompt, ...answers]);
+                    prompt.replaceWith(item);
+                    answers.forEach(line => line.remove());
+                    continue;
+                }
+            } else if (answers.length === 1 && answers[0].querySelector('br')) {
+                const pair = document.createElement('div');
+                const heading = prompt.cloneNode(true);
+                heading.dataset.questionNumber = prompt.textContent.trim().match(/^\d+/)[0];
+                if (!heading.querySelector('b, strong')) {
+                    const wrapper = document.createElement('b');
+                    wrapper.append(...heading.childNodes);
+                    heading.append(wrapper);
+                }
+                pair.append(heading, answers[0].cloneNode(true));
+                if (upgradeExamBlocks(pair) && pair.querySelector('.exam-item > p:nth-child(3)')) {
+                    const item = pair.firstElementChild;
+                    if (!prompt.querySelector('b, strong')) {
+                        const wrapper = item.querySelector('b');
+                        wrapper.replaceWith(...wrapper.childNodes);
+                    }
+                    originals.set(item, [prompt, ...answers]);
+                    prompt.replaceWith(item);
+                    answers[0].remove();
+                    continue;
+                }
+            }
+            if (tagged)
+                skipped++;
+        }
         const blocks = [...body.querySelectorAll('.exam-item')].filter(item =>
             !item.parentElement.closest('.exam-item') && item.querySelector(':scope > p:first-child'));
-        return { body, blocks };
+        return { body, blocks, skipped, originals };
     }
-    function promptIsBold(prompt) {
-        const wrapper = prompt.firstElementChild;
-        return Boolean(prompt.style.fontWeight === 'bold' || Number.parseInt(prompt.style.fontWeight, 10) >= 600 ||
-            (prompt.children.length === 1 && ['B', 'STRONG'].includes(wrapper?.tagName) && wrapper.querySelector('.exam-marker')));
+    function readQuestionStyle(item) {
+        const prompt = item.firstElementChild;
+        const gap = (key, fallback) => {
+            const value = item.style.getPropertyValue(key)?.trim();
+            return /^\d{1,2}pt$/.test(value) ? parseInt(value, 10) : fallback;
+        };
+        return {
+            bold: [prompt, ...prompt.querySelectorAll('b,strong,[style]')].some(el =>
+                el.matches('b,strong') || el.style.fontWeight === 'bold' || parseInt(el.style.fontWeight, 10) >= 600),
+            option: gap('--option-gap', 0),
+            question: gap('--question-gap', 10)
+        };
     }
-    function questionGapValue(item, property, fallback) {
-        const match = item.style.getPropertyValue(property).trim().match(/^(\d{1,2})pt$/);
-        return match ? match[1] : fallback;
+    function applyQuestionStyle(item, format) {
+        item.style.setProperty('--option-gap', format.option + 'pt');
+        item.style.setProperty('--question-gap', format.question + 'pt');
+        const prompt = item.firstElementChild;
+        // Rich text editing may split a bold wrapper into several spans.
+        for (const el of prompt.querySelectorAll('b,strong,[style]')) {
+            if (el.closest('.folio-equation'))
+                continue;
+            el.style.removeProperty('font-weight');
+            if (el.matches('b,strong')) {
+                const span = document.createElement('span');
+                for (const attr of el.attributes)
+                    span.setAttribute(attr.name, attr.value);
+                span.append(...el.childNodes);
+                el.replaceWith(span);
+            }
+        }
+        prompt.style.fontWeight = format.bold ? 'bold' : 'normal';
     }
+    const formatDialog = byId('questionFormatDialog');
+    const scope = byId('questionScope');
+    let formatDraft = null;
+    formatDialog.onclose = () => { formatDraft = null; };
+    scope.onchange = () => {
+        const item = formatDraft.blocks[Number(scope.value) || 0];
+        const style = readQuestionStyle(item);
+        byId('documentExamBold').checked = style.bold;
+        byId('documentOptionGap').value = style.option;
+        byId('documentQuestionGap').value = style.question;
+    };
     byId('openQuestionFormat').onclick = () => {
         saveEditor();
+        if (active().examRole === 'answer-key')
+            return toast('Abre el examen para editar sus preguntas.');
         const draft = questionFormatDraft();
-        if (!draft)
-            return toast('No se pudo interpretar el formato de las preguntas del documento.');
         if (!draft.blocks.length)
             return toast('No se encontraron preguntas con formato editable en este documento.');
-        const first = draft.blocks[0], prompt = first.querySelector(':scope > p:first-child');
-        byId('documentExamBold').checked = promptIsBold(prompt);
-        byId('documentOptionGap').value = questionGapValue(first, '--option-gap', '0');
-        byId('documentQuestionGap').value = questionGapValue(first, '--question-gap', '10');
-        byId('questionFormatDialog').showModal();
+        formatDraft = draft;
+        scope.replaceChildren(new Option(t('Todas las preguntas') + ' (' + draft.blocks.length + ')', 'all'));
+        draft.blocks.forEach((item, index) => {
+            const text = item.firstElementChild.textContent.trim().slice(0, 85);
+            scope.add(new Option(text, String(index)));
+        });
+        scope.value = 'all';
+        scope.onchange();
+        byId('questionFormatWarning').hidden = !draft.skipped;
+        formatDialog.showModal();
     };
     byId('questionFormatForm').onsubmit = ev => {
         ev.preventDefault();
         const optionGap = byId('documentOptionGap'), questionGap = byId('documentQuestionGap');
-        if (!optionGap.reportValidity() || !questionGap.reportValidity())
+        if (!formatDraft || !optionGap.reportValidity() || !questionGap.reportValidity())
             return;
-        const draft = questionFormatDraft();
-        if (!draft)
-            return toast('No se pudo interpretar el formato de las preguntas del documento.');
-        if (!draft.blocks.length)
-            return toast('No se encontraron preguntas con formato editable en este documento.');
-        const bold = byId('documentExamBold').checked;
-        for (const item of draft.blocks) {
-            item.style.setProperty('--option-gap', `${optionGap.valueAsNumber}pt`);
-            item.style.setProperty('--question-gap', `${questionGap.valueAsNumber}pt`);
-            const prompt = item.querySelector(':scope > p:first-child');
-            const wrapper = prompt.firstElementChild;
-            if (!bold && prompt.children.length === 1 &&
-                ['B', 'STRONG'].includes(wrapper?.tagName) && wrapper.querySelector('.exam-marker')) {
-                while (wrapper.firstChild)
-                    prompt.insertBefore(wrapper.firstChild, wrapper);
-                wrapper.remove();
+        const format = { bold: byId('documentExamBold').checked,
+            option: optionGap.valueAsNumber, question: questionGap.valueAsNumber };
+        const { body, blocks } = formatDraft;
+        if (scope.value === 'all') {
+            blocks.forEach(item => applyQuestionStyle(item, format));
+            active().settings.questionFormat = format;
+        } else {
+            const selected = blocks[Number(scope.value)];
+            for (const [item, lines] of formatDraft.originals) {
+                if (item !== selected)
+                    item.replaceWith(...lines);
             }
-            if (bold)
-                prompt.style.fontWeight = 'bold';
-            else
-                prompt.style.removeProperty('font-weight');
+            applyQuestionStyle(selected, format);
         }
-        byId('editor').innerHTML = draft.body.innerHTML;
-        byId('editor').dispatchEvent(new Event('input', { bubbles: true }));
+        const editor = byId('editor');
+        selection = null;
+        editor.replaceChildren(...body.childNodes);
+        editor.dispatchEvent(new Event('input', { bubbles: true }));
         saveEditor();
-        renderDocs();
         persist();
-        byId('questionFormatDialog').close();
+        formatDialog.close();
         toast('Formato de preguntas aplicado al documento.');
     };
     byId('insertQuestion').onclick = () => {

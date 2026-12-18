@@ -329,14 +329,16 @@
 <h2>Formato de preguntas</h2>
 <button type="button" class="close" data-close="questionFormatDialog">×</button>
 </div>
-<p>Estos ajustes se aplicarán a todas las preguntas del documento.</p>
+<label>Aplicar a<select id="questionScope" data-no-translate></select></label>
+<p>Si eliges todas, las nuevas preguntas de este documento usarán el mismo formato.</p>
+<p id="questionFormatWarning" role="status" hidden>Hay preguntas incompletas que se conservarán sin cambios.</p>
 <label class="check"><input type="checkbox" id="documentExamBold">Enunciados en negrita</label>
 <div class="fieldrow">
 <label>Entre enunciado y opciones (pt)<input id="documentOptionGap" type="number" min="0" max="72" step="1" value="0" required></label>
 <label>Entre preguntas (pt)<input id="documentQuestionGap" type="number" min="0" max="72" step="1" value="10" required></label>
 </div>
 <div class="dialogfoot">
-<button type="button" class="outline" data-close="questionFormatDialog">Cancelar</button><button type="submit" class="primary">Aplicar al documento</button>
+<button type="button" class="outline" data-close="questionFormatDialog">Cancelar</button><button type="submit" class="primary">Aplicar formato</button>
 </div>
 </form></dialog>
 <dialog id="recoveryDialog" class="recovery-dialog"><div class="dialoghead">
