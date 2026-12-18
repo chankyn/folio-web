@@ -636,6 +636,17 @@ small {
   margin: 0 0 9px;
   white-space: pre-wrap;
 }
+.question-id {
+  display: block;
+  margin: -3px 0 8px;
+  color: #748095;
+  font-size: 11px;
+}
+.question-id code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
 .chips {
   display: flex;
   gap: 6px;

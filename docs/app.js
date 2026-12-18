@@ -708,7 +708,7 @@
     function searchable(q) {
         let x = bankSearchCache.get(q);
         if (x === undefined) {
-            x = [q.text, q.topic, ...q.options.map(a => a.text)].join(' ').toLocaleLowerCase('es');
+            x = [q.id, q.text, q.topic, ...q.options.map(a => a.text)].join(' ').toLocaleLowerCase('es');
             bankSearchCache.set(q, x);
         }
         return x;
@@ -737,7 +737,7 @@
         for (const q of filtered.slice(bankPage * pageSize, (bankPage + 1) * pageSize)) {
             const row = document.createElement('div');
             row.className = 'question';
-            row.innerHTML = `<div class="question-main"><h3>${escapeHTML(q.text)}</h3><div class="chips"><span class="chip" data-no-translate>${escapeHTML(q.topic)}</span><span class="chip">${escapeHTML(q.difficulty)}</span><span class="chip correct">${q.options.length} respuestas</span></div><div class="qanswers">${q.options.map((a, i) => `<div class="${a.id === q.correct ? 'correcttext' : ''}">${String.fromCharCode(65 + i)}. ${escapeHTML(a.text)}${a.id === q.correct ? ' ✓' : ''}</div>`).join('')}</div></div><div class="qactions"><button title="Editar pregunta">Editar</button><button title="Eliminar pregunta" class="danger">Eliminar</button></div>`;
+            row.innerHTML = `<div class="question-main"><h3>${escapeHTML(q.text)}</h3><small class="question-id">ID: <code data-no-translate>${escapeHTML(q.id)}</code></small><div class="chips"><span class="chip" data-no-translate>${escapeHTML(q.topic)}</span><span class="chip">${escapeHTML(q.difficulty)}</span><span class="chip correct">${q.options.length} respuestas</span></div><div class="qanswers">${q.options.map((a, i) => `<div class="${a.id === q.correct ? 'correcttext' : ''}">${String.fromCharCode(65 + i)}. ${escapeHTML(a.text)}${a.id === q.correct ? ' ✓' : ''}</div>`).join('')}</div></div><div class="qactions"><button title="Editar pregunta">Editar</button><button title="Eliminar pregunta" class="danger">Eliminar</button></div>`;
             row.querySelectorAll('button')[0].onclick = () => openQuestion(q);
             row.querySelectorAll('button')[1].onclick = () => {
                 if (confirm('¿Eliminar esta pregunta del banco?')) {
