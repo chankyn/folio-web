@@ -150,6 +150,7 @@ const FolioLatex = (() => {
         }
         let body = Array.from(doc.body.childNodes).map(n => render(n)).join(''), size = clamp(settings.size, 11, 9, 18), margin = clamp(settings.margin, 2.5, 1, 4), spacing = clamp(settings.spacing, 1.15, 1, 2);
         let paper = settings.paper === 'letter' ? 'letterpaper' : 'a4paper', orient = settings.orientation === 'landscape' ? ',landscape' : '';
+        let pageNumberStyle = ({ 'roman-upper': 'Roman', 'roman-lower': 'roman', 'alpha-upper': 'Alph', 'alpha-lower': 'alph' })[settings.pageNumberFormat] || 'arabic';
         let source = String.raw `\documentclass{article}
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
@@ -163,7 +164,7 @@ const FolioLatex = (() => {
 \setstretch{${spacing}}
 \setlength{\emergencystretch}{2em}
 ${/sans|arial|calibri|aptos|segoe|verdana|tahoma|trebuchet/i.test(settings.font || '') ? String.raw `\renewcommand{\familydefault}{\sfdefault}` : /mono|consolas|courier/i.test(settings.font || '') ? String.raw `\renewcommand{\familydefault}{\ttdefault}` : ''}
-${settings.pageNumbers === false ? String.raw `\pagestyle{empty}` : ''}
+${settings.pageNumbers === false ? String.raw `\pagestyle{empty}` : String.raw `\pagenumbering{${pageNumberStyle}}`}
 \begin{document}
 \fontsize{${size}}{${(size * 1.2).toFixed(2)}}\selectfont
 ${body}

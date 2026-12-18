@@ -35,6 +35,12 @@ test('Los módulos de dominio se cargan antes del editor', () => {
   assert.ok(app > html.indexOf('src="exam-planner.js"'));
 });
 
+test('El diseño permite cambiar el modo de edición y el formato de numeración', () => {
+  assert.match(html, /<select id="pageViewMode"/);
+  assert.match(html, /<select id="pageNumberFormat"/);
+  assert.match(html, /id="pageSurfaces"/);
+});
+
 test('La web publica solo recursos de producto, no documentos de usuarios', () => {
   const assetsDir = fs.readdirSync(root);
   assert.ok(!assetsDir.includes('workspace.json'));

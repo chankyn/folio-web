@@ -430,6 +430,61 @@ small {
   color: #a6aebb;
   pointer-events: none;
 }
+.page-surfaces {
+  display: none;
+}
+.paper.paged-mode {
+  position: relative;
+  min-height: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.paper.paged-mode .page-surfaces {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  display: flex;
+  gap: var(--page-gap);
+  pointer-events: none;
+}
+.paper.paged-mode .page-surface {
+  position: relative;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  background: white;
+  border: 1px solid #dce2eb;
+  box-shadow: 0 3px 14px #3447601c;
+}
+.paper.paged-mode #editor {
+  position: absolute;
+  z-index: 1;
+  overflow: visible;
+  column-fill: auto;
+}
+.paper.paged-mode #editor [data-pagebreak="1"] {
+  break-after: column;
+  column-break-after: always;
+  height: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.paper.paged-mode #editor [data-pagebreak="1"]::before,
+.paper.paged-mode #editor [data-pagebreak="1"]::after {
+  display: none;
+}
+.canvas.paged-mode .ruler {
+  display: none;
+}
+.canvas.paged-mode {
+  align-items: flex-start;
+}
+.canvas.paged-mode #paperSheet {
+  margin: 0 auto;
+}
 .paper h1 {
   font: 700 1.8em Georgia,serif;
   letter-spacing: 0;

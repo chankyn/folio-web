@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const documents = require('../docs/document-catalog.js');
 const exams = require('../docs/exam-planner.js');
+const pages = require('../docs/pages.js');
 
 const fixture = [
   { id: 'a', title: 'Macroeconomía', path: 'repaso-1.folio', updated: 100, lastOpened: 300 },
@@ -53,4 +54,13 @@ test('Mezclar preguntas no altera el banco original', () => {
   const copy = exams.shuffle(original, () => 0.25);
   assert.deepEqual(original, ['a', 'b', 'c', 'd']);
   assert.deepEqual([...copy].sort(), [...original].sort());
+});
+
+test('La numeración de páginas admite formatos arábigo, romano y alfabético', () => {
+  assert.equal(pages.formatPageNumber(8, 'arabic'), '8');
+  assert.equal(pages.formatPageNumber(8, 'roman-upper'), 'VIII');
+  assert.equal(pages.formatPageNumber(8, 'roman-lower'), 'viii');
+  assert.equal(pages.formatPageNumber(27, 'alpha-upper'), 'AA');
+  assert.equal(pages.formatPageNumber(27, 'alpha-lower'), 'aa');
+  assert.equal(pages.formatPageNumber(4000, 'roman-upper'), '4000');
 });

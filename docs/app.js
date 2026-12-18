@@ -7,7 +7,8 @@
     const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, char => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
     }[char]));
-    const defaults = { paper: 'a4', orientation: 'portrait', margin: 2.5, spacing: 1.15, font: 'serif', size: 11, pageNumbers: true };
+    const defaults = { paper: 'a4', orientation: 'portrait', margin: 2.5, spacing: 1.15, font: 'serif', size: 11, pageNumbers: true, pageNumberFormat: 'arabic' };
+    const pageNumberFormats = new Set(['arabic', 'roman-upper', 'roman-lower', 'alpha-upper', 'alpha-lower']);
     const newDocument = (title = FolioI18n.t('Documento sin título'), html = '') => ({ id: createId(), title, html, settings: { ...defaults }, updated: Date.now(), lastOpened: Date.now() });
     const demo = newDocument(FolioI18n.language === 'en' ? 'Welcome to Folio' : 'Documento de bienvenida', '<h1>Bienvenido a Folio</h1><p>Tu espacio para escribir, dar formato y preparar evaluaciones.</p><p>Trabaja como en un procesador de textos habitual: selecciona una palabra, aplica <b>negrita</b> o <i>cursiva</i>, cambia el estilo de un título y exporta el resultado en PDF.</p><h2>Empieza a crear</h2><ul><li>Crea un documento nuevo o continúa este ejemplo.</li><li>Inserta tablas, imágenes y saltos de página.</li><li>Organiza tus preguntas y genera exámenes personalizados.</li></ul><p>Todo el trabajo de composición se realiza automáticamente.</p>');
     if (FolioI18n.language === 'en') {
@@ -34,7 +35,7 @@
     if (!openTabs.includes(state.active))
         openTabs.push(state.active);
     state.openTabs = openTabs;
-    let selection = null, currentView = 'editor', zoom = 100, questionId = null;
+    let selection = null, currentView = 'editor', zoom = 100, questionId = null, pageViewMode = 'continuous', pageViewTimer;
     let toastTimer, saveTimer, weights = {};
     function active() { return state.docs.find(x => x.id === state.active) || state.docs[0]; }
     const t = message => FolioI18n.t(message);
@@ -223,9 +224,101 @@
             byId('docSearch').select();
         }
     });
-    const settingControls = { paper: 'paper', orientation: 'orientation', margin: 'margin', spacing: 'spacing', baseFont: 'font', baseSize: 'size', pageNumbers: 'pageNumbers' };
+    const settingControls = { paper: 'paper', orientation: 'orientation', margin: 'margin', spacing: 'spacing', baseFont: 'font', baseSize: 'size', pageNumbers: 'pageNumbers', pageNumberFormat: 'pageNumberFormat' };
+    function updatePageIndicator(count) {
+        const settings = active().settings;
+        if (pageViewMode === 'pages') {
+            byId('pageIndicator').textContent = t(`${count} ${count === 1 ? 'página' : 'páginas'} en vista paginada`);
+            return;
+        }
+        byId('pageIndicator').textContent = t(`Vista continua · ${settings.paper === 'letter' ? 'Carta' : 'A4'}`);
+    }
+    function resetPageViewStyles() {
+        const sheet = byId('paperSheet'), editor = byId('editor');
+        sheet.classList.remove('paged-mode');
+        byId('canvas').classList.remove('paged-mode');
+        sheet.style.height = '';
+        byId('pageSurfaces').replaceChildren();
+        for (const property of ['position', 'top', 'left', 'width', 'height', 'min-height', 'padding', 'margin', 'box-sizing', 'overflow', 'z-index', 'column-width', 'column-gap', 'column-fill'])
+            editor.style.removeProperty(property);
+    }
+    function updatePageView() {
+        const settings = active().settings;
+        if (pageViewMode !== 'pages') {
+            updatePageIndicator();
+            return;
+        }
+        const measure = document.createElement('div');
+        measure.className = 'pages-content';
+        measure.style.cssText = 'position:fixed;left:-100000px;top:0;visibility:hidden;';
+        document.body.append(measure);
+        let count;
+        try {
+            count = FolioPages.paginate(byId('editor'), settings, measure);
+        }
+        catch (err) {
+            toast('No se pudo actualizar la vista paginada: ' + err.message);
+            return;
+        }
+        finally {
+            measure.remove();
+        }
+        const sheet = byId('paperSheet'), editor = byId('editor'), surfaces = byId('pageSurfaces');
+        const portrait = settings.paper === 'letter' ? [816, 1056] : [793.7, 1122.52];
+        const [width, height] = settings.orientation === 'landscape' ? portrait.slice().reverse() : portrait;
+        const padding = (Number(settings.margin) || 2.5) * 37.795, gap = 25;
+        const innerWidth = width - padding * 2, innerHeight = height - padding * 2;
+        const spreadWidth = count * width + (count - 1) * gap;
+        const textWidth = count * innerWidth + (count - 1) * gap;
+        sheet.classList.add('paged-mode');
+        byId('canvas').classList.add('paged-mode');
+        sheet.style.width = spreadWidth + 'px';
+        sheet.style.height = height + 'px';
+        sheet.style.minHeight = height + 'px';
+        sheet.style.padding = '0';
+        sheet.style.setProperty('--page-gap', gap + 'px');
+        surfaces.replaceChildren();
+        surfaces.style.gap = gap + 'px';
+        for (let index = 1; index <= count; index++) {
+            const page = document.createElement('div');
+            page.className = 'page-surface';
+            page.style.width = width + 'px';
+            page.style.height = height + 'px';
+            if (settings.pageNumbers !== false) {
+                const number = document.createElement('span');
+                number.className = 'folio-page-number';
+                number.textContent = FolioPages.formatPageNumber(index, settings.pageNumberFormat);
+                page.append(number);
+            }
+            surfaces.append(page);
+        }
+        editor.style.position = 'absolute';
+        editor.style.top = padding + 'px';
+        editor.style.left = padding + 'px';
+        editor.style.width = textWidth + 'px';
+        editor.style.height = innerHeight + 'px';
+        editor.style.minHeight = '0';
+        editor.style.padding = '0';
+        editor.style.margin = '0';
+        editor.style.boxSizing = 'content-box';
+        editor.style.overflow = 'visible';
+        editor.style.zIndex = '1';
+        editor.style.columnWidth = innerWidth + 'px';
+        editor.style.columnGap = gap + 'px';
+        editor.style.columnFill = 'auto';
+        updatePageIndicator(count);
+    }
+    function schedulePageViewUpdate() {
+        if (pageViewMode !== 'pages')
+            return;
+        clearTimeout(pageViewTimer);
+        pageViewTimer = setTimeout(updatePageView, 220);
+    }
     function applySettings() {
         const s = active().settings = { ...defaults, ...active().settings };
+        if (!pageNumberFormats.has(s.pageNumberFormat))
+            s.pageNumberFormat = 'arabic';
+        resetPageViewStyles();
         const portrait = s.paper === 'letter' ? [816, 1056] : [793.7, 1122.52];
         const [w, h] = s.orientation === 'landscape' ? portrait.slice().reverse() : portrait;
         const sheet = byId('paperSheet'), ed = byId('editor');
@@ -245,6 +338,8 @@
             else
                 x.value = String(s[key]);
         }
+        byId('pageViewMode').value = pageViewMode;
+        updatePageView();
     }
     function loadEditor() {
         selection = null;
@@ -287,7 +382,7 @@
     function deferEditorSave() { clearTimeout(editorInputTimer); editorInputTimer = setTimeout(saveEditor, 180); }
     byId('newDoc').onclick = () => addDoc(newDocument());
     byId('title').oninput = deferEditorSave;
-    byId('editor').oninput = deferEditorSave;
+    byId('editor').oninput = () => { deferEditorSave(); schedulePageViewUpdate(); };
     byId('duplicate').onclick = () => addDoc({ ...structuredClone(active()), id: createId(), path: undefined, title: active().title + ' (copia)', updated: Date.now() });
     byId('rename').onclick = () => { byId('title').focus(); byId('title').select(); };
     byId('deleteDoc').onclick = () => {
@@ -310,6 +405,7 @@
     });
     for (const [id, key] of Object.entries(settingControls))
         byId(id).onchange = () => { const x = byId(id); active().settings[key] = x.type === 'checkbox' ? x.checked : ['margin', 'spacing', 'size'].includes(key) ? Number(x.value) : x.value; applySettings(); scheduleSave(); };
+    byId('pageViewMode').onchange = () => { pageViewMode = byId('pageViewMode').value; applySettings(); };
     function capture() {
         const s = window.getSelection();
         if (s?.rangeCount && byId('editor').contains(s.anchorNode) && byId('editor').contains(s.focusNode))

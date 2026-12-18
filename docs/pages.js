@@ -3,6 +3,36 @@
 // this preview measures browser layout and splits long text paragraphs preserving inline markup.
 const FolioPages = (() => {
     const size = s => { let pair = s.paper === 'letter' ? [816, 1056] : [793.7, 1122.52]; return s.orientation === 'landscape' ? pair.reverse() : pair; };
+    function formatPageNumber(value, format = 'arabic') {
+        const n = Number(value);
+        if (!Number.isInteger(n) || n < 1)
+            return String(value);
+        if (format === 'roman-upper' || format === 'roman-lower') {
+            if (n > 3999)
+                return String(n);
+            let remainder = n;
+            const numerals = [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
+            let result = '';
+            for (const [amount, numeral] of numerals) {
+                while (remainder >= amount) {
+                    result += numeral;
+                    remainder -= amount;
+                }
+            }
+            return format === 'roman-lower' ? result.toLowerCase() : result;
+        }
+        if (format === 'alpha-upper' || format === 'alpha-lower') {
+            const base = format === 'alpha-upper' ? 65 : 97;
+            let remainder = n, result = '';
+            while (remainder) {
+                remainder--;
+                result = String.fromCharCode(base + remainder % 26) + result;
+                remainder = Math.floor(remainder / 26);
+            }
+            return result;
+        }
+        return String(n);
+    }
     function paginate(editor, settings, container) {
         container.replaceChildren();
         const [w, h] = size(settings), pad = (Number(settings.margin) || 2.5) * 37.795, innerW = w - pad * 2, innerH = h - pad * 2;
@@ -15,7 +45,7 @@ const FolioPages = (() => {
         function newPage() { page = document.createElement('article'); page.className = 'folio-preview-page'; page.style.cssText = `width:${w}px;height:${h}px;padding:${pad}px;`; content = document.createElement('div'); content.className = 'folio-page-body'; content.style.cssText = `height:${innerH}px;font-family:${font};font-size:${fs};line-height:${line};`; page.append(content); container.append(page); pages++; if (settings.pageNumbers !== false) {
             const footer = document.createElement('span');
             footer.className = 'folio-page-number';
-            footer.textContent = String(pages);
+            footer.textContent = formatPageNumber(pages, settings.pageNumberFormat);
             page.append(footer);
         } remaining = innerH; }
         function height(node) { measure.replaceChildren(node.cloneNode(true)); const children = measure.firstChild; const computed = children && children.nodeType === 1 ? getComputedStyle(children) : null; const margin = computed ? (parseFloat(computed.marginTop) || 0) + (parseFloat(computed.marginBottom) || 0) : 0; return (children?.getBoundingClientRect().height || 0) + margin + 1; }
@@ -128,7 +158,7 @@ const FolioPages = (() => {
             measure.remove();
         }
     }
-    return { paginate };
+    return { paginate, formatPageNumber };
 })();
 if (typeof module !== 'undefined')
     module.exports = FolioPages;

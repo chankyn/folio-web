@@ -41,3 +41,9 @@ test('Interface language module loads before the editor', () => {
   assert.ok(html.indexOf('src="i18n.js"') < html.indexOf('src="app.js"'));
   assert.match(html, /<select id="languageSwitch"/);
 });
+
+test('Page layout and numbering controls have English labels', () => {
+  const english = initialise('en');
+  assert.equal(english.t('Modo de vista'), 'View mode');
+  assert.equal(english.t('Romanos · I, II, III'), 'Roman · I, II, III');
+});

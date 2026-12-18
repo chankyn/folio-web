@@ -140,6 +140,10 @@
 </div></div>
 <div class="tools hidden" id="layoutTools">
 <div class="group">
+<label>Modo de vista <select id="pageViewMode"><option value="continuous">Continua</option>
+<option value="pages">Páginas</option></select></label>
+</div>
+<div class="group">
 <label>Papel <select id="paper"><option value="a4">A4</option>
 <option value="letter">Carta</option></select></label><label>Orientación <select id="orientation"><option value="portrait">Vertical</option>
 <option value="landscape">Horizontal</option></select></label>
@@ -173,7 +177,14 @@
 <option>12</option>
 <option>14</option></select></label>
 </div>
-<div class="group"><label class="check"><input type="checkbox" id="pageNumbers"> Numerar páginas</label></div>
+<div class="group">
+<label class="check"><input type="checkbox" id="pageNumbers"> Numerar páginas</label>
+<label>Formato del número <select id="pageNumberFormat"><option value="arabic">Arábigos · 1, 2, 3</option>
+<option value="roman-upper">Romanos · I, II, III</option>
+<option value="roman-lower">Romanos · i, ii, iii</option>
+<option value="alpha-upper">Letras · A, B, C</option>
+<option value="alpha-lower">Letras · a, b, c</option></select></label>
+</div>
 </div>
 <div class="tools hidden" id="fileTools"><div class="group wide">
 <div class="toolrow">
@@ -187,7 +198,7 @@
 <div class="ruler">
 <span>0</span><span>2</span><span>4</span><span>6</span><span>8</span><span>10</span><span>12</span><span>14</span><span>16</span>
 </div>
-<article id="paperSheet" class="paper"><div id="editor" contenteditable="true" spellcheck="true" lang="es" role="textbox" aria-label="Contenido del documento" aria-multiline="true"></div></article>
+<article id="paperSheet" class="paper"><div id="pageSurfaces" class="page-surfaces" aria-hidden="true"></div><div id="editor" contenteditable="true" spellcheck="true" lang="es" role="textbox" aria-label="Contenido del documento" aria-multiline="true"></div></article>
 </div>
 <div class="statusbar">
 <span id="wordCount">0 palabras</span><span id="pageIndicator">Vista continua · A4</span><span><span id="engineState">IndexedDB local</span></span><div class="zoom">
