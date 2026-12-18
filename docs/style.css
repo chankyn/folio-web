@@ -2150,3 +2150,29 @@ html[lang="en"] [data-pagebreak="1"]::before {
   .language-control select { min-width: 104px; }
   .shell { height: auto; }
 }
+
+/* Keep the same indents in the editor, page measurement and print. */
+:is(.paper, .folio-page-body) div.exam-item {
+  margin: 0 0 var(--question-gap, 10pt);
+  break-inside: avoid;
+}
+:is(.paper, .folio-page-body) .exam-item > p {
+  margin: 0;
+  padding-left: 5.4em;
+}
+:is(.paper, .folio-page-body) .exam-item > p:first-child {
+  padding-left: 2.8em;
+  padding-bottom: var(--option-gap, 0pt);
+}
+.exam-item .exam-marker {
+  display: inline-block;
+  width: 1.4em;
+  margin-left: -1.4em;
+}
+.exam-item > p:first-child .exam-marker {
+  width: 2.8em;
+  margin-left: -2.8em;
+  padding-right: .25em;
+  box-sizing: border-box;
+  text-align: right;
+}

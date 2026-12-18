@@ -584,6 +584,13 @@
             }
             if (el.hasAttribute('style')) {
                 const vals = Array.from(el.style).filter(k => styles.has(k)).map(k => `${k}:${el.style.getPropertyValue(k)}`);
+                if (el.matches('div.exam-item')) {
+                    for (const key of ['--option-gap', '--question-gap']) {
+                        const value = el.style.getPropertyValue(key).trim();
+                        if (/^\d{1,2}pt$/.test(value) && parseInt(value, 10) <= 72)
+                            vals.push(`${key}:${value}`);
+                    }
+                }
                 el.setAttribute('style', vals.join(';'));
             }
             if (el.tagName === 'IMG' && !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(el.getAttribute('src') || ''))
@@ -605,7 +612,12 @@
                 if (el.getAttribute('data-pagebreak') !== '1') {
                     el.removeAttribute('data-pagebreak');
                     el.removeAttribute('contenteditable');
-                    el.removeAttribute('class');
+                    if (el.matches('div.exam-item'))
+                        el.className = 'exam-item';
+                    else if (el.matches('span.exam-marker'))
+                        el.className = 'exam-marker';
+                    else
+                        el.removeAttribute('class');
                 }
             }
         }
@@ -914,7 +926,15 @@
     }
     function questionHTML(q, number, options = q.options) {
         const metadata = `data-question-id="${escapeHTML(q.id)}" data-question-number="${number}" data-bank-id="${q.displayId}"`;
-        return `<p ${metadata}><b>${number}. ${escapeHTML(q.text).replace(/\n/g, '<br>')}</b></p><p>${options.map((o, index) => `${String.fromCharCode(97 + index)}) ${escapeHTML(o.text).replace(/\n/g, '<br>')}`).join('<br>')}</p>`;
+        const gap = id => {
+            const input = byId(id);
+            return input.validity.valid && input.value !== '' ? input.valueAsNumber : Number(input.defaultValue);
+        };
+        const prompt = `<span class="exam-marker">${number}. </span>${escapeHTML(q.text).replace(/\n/g, '<br>')}`;
+        const answers = options.map((o, index) =>
+            `<p><span class="exam-marker">${String.fromCharCode(97 + index)}) </span>${escapeHTML(o.text).replace(/\n/g, '<br>')}</p>`
+        ).join('');
+        return `<div class="exam-item" style="--option-gap:${gap('examOptionGap')}pt;--question-gap:${gap('examQuestionGap')}pt"><p ${metadata}>${byId('examBold').checked ? `<b>${prompt}</b>` : prompt}</p>${answers}</div>`;
     }
     function answerKeyHTML(q, number, options = q.options) {
         const correct = options.findIndex(option => option.id === q.correct);
@@ -1038,6 +1058,10 @@
             updateExam();
         });
     byId('generateExam').onclick = () => {
+        for (const id of ['examOptionGap', 'examQuestionGap']) {
+            if (!byId(id).reportValidity())
+                return;
+        }
         const plan = planExam();
         if (plan.error)
             return toast(plan.error);
