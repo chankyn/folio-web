@@ -842,7 +842,13 @@ dialog::backdrop {
   width: 17px;
   height: 17px;
 }
+dialog .optionrow .pin-option { margin: 0; flex: none; font-size: 13px; }
+.pin-help { font-size: 13px; color: var(--muted); }
+#documentPins { border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+#pinList { max-height: 28vh; overflow: auto; overflow-wrap: anywhere; }
+#pinList input { flex: none; }
 .optionrow input[type=text] {
+  min-width: 0;
   flex: 1;
 }
 .optionrow button {
@@ -1571,6 +1577,8 @@ dialog::backdrop {
   font-size: 12px;
   line-height: 1.5;
 }
+.import-metadata label:last-child { grid-column: 1 / -1; }
+.filters select { max-width: 100%; }
 .import-metadata {
   display: grid;
   grid-template-columns: minmax(0,1fr) minmax(120px,190px);
@@ -2177,3 +2185,13 @@ html[lang="en"] [data-pagebreak="1"]::before {
   box-sizing: border-box;
   text-align: right;
 }
+
+.bulk-tags { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:12px 15px; background:#f6f8fb; }
+.bulk-tags input { flex:1; min-width:155px; }
+.bulk-tags output { color:var(--muted); font-size:13px; }
+.question-main > input[type=checkbox] { width:17px; height:17px; float:left; margin:2px 10px 0 0; }
+.exam-filters { margin:14px 0; }
+.exam-filters summary { cursor:pointer; font-weight:600; }
+.exam-filters fieldset { border:1px solid var(--line); margin:10px 0; border-radius:8px; min-width:0; }
+.exam-filters .choices { max-height:175px; overflow:auto; display:flex; flex-wrap:wrap; gap:8px 14px; padding:8px 0; }
+.exam-filters .check { margin:0; overflow-wrap:anywhere; }

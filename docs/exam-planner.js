@@ -14,6 +14,15 @@ const FolioExams = (() => {
     return copy;
   }
 
+  // The slot belongs to the option at the time the teacher pins it.
+  function shuffleOptions(options, reorder = shuffle, pinned = option => option.pinned === true) {
+    const free = options.filter(option => !pinned(option));
+    if (free.length < 2) return options.slice();
+    const mixed = reorder(free);
+    let next = 0;
+    return options.map(option => pinned(option) ? option : mixed[next++]);
+  }
+
   function plan(questions, count, distribution = 'random', weights = {}) {
     const n = Number(count);
     const pool = Array.isArray(questions) ? questions : [];
@@ -64,7 +73,39 @@ const FolioExams = (() => {
     return { pool, n, alloc };
   }
 
-  return { shuffle, plan };
+  // Each question can fill one slot only. Reassign an earlier match when
+  // a later group needs a question shared by several tags.
+  function exact(pool, groups, random = Math.random) {
+    const n = groups.reduce((sum, group) => sum + group.n, 0);
+    if (!groups.every(g => Number.isInteger(g.n) && g.n >= 0) || n < 1 || n > 500)
+      return { pool, error: 'Indica entre 1 y 500 preguntas.' };
+    const alloc = groups.filter(g => g.n).map(g => ({
+      topic: g.label, n: g.n, available: g.items.length
+    }));
+    const wanted = groups.filter(g => g.n).map(g => ({ ...g, items: shuffle(g.items, random) }));
+    const owner = new Map();
+    function assign(group, visited) {
+      if (visited.has(group)) return false;
+      visited.add(group);
+      for (const q of group.items) {
+        const previous = owner.get(q.id);
+        if (!previous || assign(previous.group, visited)) {
+          owner.set(q.id, { q, group });
+          return true;
+        }
+      }
+      return false;
+    }
+    for (const group of wanted) {
+      for (let i = 0; i < group.n; i++) {
+        if (!assign(group, new Set()))
+          return { pool, alloc, error: 'No hay suficientes preguntas distintas para este reparto.' };
+      }
+    }
+    return { pool, alloc, n, selected: [...owner.values()].map(item => item.q) };
+  }
+
+  return { shuffle, shuffleOptions, plan, exact };
 })();
 
 if (typeof module !== 'undefined') module.exports = FolioExams;

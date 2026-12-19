@@ -44,6 +44,28 @@ const FolioBinaryImport = (() => {
   }
 
   async function parse(file) {
+    if (!file || !/\.pdf$/i.test(file.name) || file.size > MAX_FILE_SIZE)
+      return parseBinary(file);
+    let result, failure;
+    try {
+      result = await parseBinary(file);
+    } catch (error) {
+      failure = error;
+    }
+    try {
+      const { styledLines, mergeStyles } = await import('./pdf-style.mjs');
+      const styled = await styledLines(new Uint8Array(await file.arrayBuffer()));
+      if (!styled.length && failure) throw failure;
+      const lines = mergeStyles(result?.lines || [], styled);
+      return { ...result, lines, styled, warning: failure
+        ? 'Revisa las respuestas. No se pudieron leer las marcas gráficas.' : result.warning };
+    } catch (error) {
+      if (failure) throw failure;
+      return { ...result, warning: [result.warning, 'No se pudo verificar la cursiva. Revisa las respuestas.'].filter(Boolean).join(' ') };
+    }
+  }
+
+  async function parseBinary(file) {
     if (!file || file.size > MAX_FILE_SIZE) {
       throw new Error('Selecciona un archivo de hasta 32 MB.');
     }

@@ -227,10 +227,17 @@
 </div>
 <div class="bankpanel">
 <div class="filters">
-<input id="search" placeholder="Buscar en el banco…" aria-label="Buscar preguntas"><select id="topicFilter"><option value="">Todos los temas</option></select><select id="difficultyFilter"><option value="">Todas las dificultades</option>
+<input id="search" placeholder="Buscar en el banco…" aria-label="Buscar preguntas"><select id="topicFilter"><option value="">Todos los temas</option></select><select id="tagFilter" aria-label="Etiquetas"></select><select id="difficultyFilter"><option value="">Todas las dificultades</option>
 <option value="Fácil">Fácil</option>
 <option value="Media">Media</option>
-<option value="Difícil">Difícil</option></select><button id="importBank" class="outline">Importar banco</button><button id="exportBank" class="outline">Exportar</button>
+<option value="Difícil">Difícil</option></select><button id="importBank" class="outline">Importar banco</button><button id="exportBank" class="outline">Exportar JSON</button><button id="exportCSV" class="outline">Exportar CSV</button>
+</div>
+<div class="bulk-tags">
+<button id="selectResults" type="button">Seleccionar resultados</button>
+<button id="clearSelection" type="button">Desmarcar todo</button>
+<output id="selectedCount" aria-live="polite"></output>
+<input id="bulkTags" placeholder="Etiquetas separadas por comas" aria-label="Etiquetas">
+<button type="button" class="primary" id="applyTags">Añadir etiquetas</button>
 </div>
 <div id="questions"></div>
 </div></section>
@@ -250,8 +257,18 @@
 <option value="Media">Media</option>
 <option value="Difícil">Difícil</option></select></label>
 </div>
-<label>Distribución por tema<select id="distribution"><option value="random">Aleatoria (todos los temas)</option>
-<option value="weighted">Por porcentajes</option></select></label><div id="weights" class="hidden"></div>
+<details class="exam-filters"><summary>Filtrar por temas y etiquetas</summary>
+<p>Sin selección se incluyen todos los temas y etiquetas.</p>
+<fieldset><legend>Temas</legend><div class="choices" id="examTopics"></div></fieldset>
+<fieldset><legend>Etiquetas</legend>
+<select id="tagMode" aria-label="Coincidencia de etiquetas"><option value="any">Cualquiera de las seleccionadas</option><option value="all">Todas las seleccionadas</option></select>
+<div class="choices" id="examTags"></div></fieldset>
+<button type="button" id="clearExamFilters">Limpiar temas y etiquetas</button>
+</details>
+<label>Distribución<select id="distribution"><option value="random">Aleatoria</option>
+<option value="weighted">Por porcentajes</option>
+<option value="topics">Cantidad exacta por tema</option>
+<option value="tags">Cantidad exacta por etiqueta</option></select></label><div id="weights" class="hidden"></div>
 <div class="line"></div>
 <h2>3. Variantes y soluciones</h2>
 <label class="check"><input type="checkbox" id="shuffleQ" checked> Mezclar preguntas</label><label class="check"><input type="checkbox" id="shuffleA" checked> Mezclar respuestas</label><label class="check"><input type="checkbox" id="answerKey" checked> Generar solucionario como documento separado</label>
@@ -306,6 +323,8 @@
 <option selected value="Media">Media</option>
 <option value="Difícil">Difícil</option></select></label>
 </div>
+<label>Etiquetas opcionales<input id="qTags" placeholder="Turismo, repaso, parcial 1"></label>
+<p class="pin-help">Anclar mantiene la letra de esa opción al mezclar las respuestas.</p>
 <div class="answerlabel">Respuestas <small>Marca la correcta</small>
 </div>
 <div id="qOptions"></div>
@@ -331,6 +350,10 @@
 </div>
 <label>Aplicar a<select id="questionScope" data-no-translate></select></label>
 <p>Si eliges todas, las nuevas preguntas de este documento usarán el mismo formato.</p>
+<fieldset id="documentPins" hidden>
+<legend>Respuestas ancladas en este examen</legend>
+<div id="pinList" data-no-translate></div>
+</fieldset>
 <p id="questionFormatWarning" role="status" hidden>Hay preguntas incompletas que se conservarán sin cambios.</p>
 <label class="check"><input type="checkbox" id="documentExamBold">Enunciados en negrita</label>
 <div class="fieldrow">
@@ -347,6 +370,8 @@
 </div>
 <p id="backupStatus">Copias automáticas de documentos y preguntas.</p>
 <button id="createRecovery" class="outline">＋ Crear punto de recuperación</button><div id="backupItems" class="backup-items"></div>
+<button type="button" class="outline" id="requestPersistence">Solicitar almacenamiento persistente</button>
+<p id="persistenceResult" role="status"></p>
 <p class="recovery-note">Las copias se guardan únicamente en este navegador. Exporta un JSON para tener una copia independiente; borrar los datos del sitio elimina las copias locales.</p></dialog><input type="file" id="fileDoc" accept=".folio,.html,.htm,.txt" hidden><input type="file" id="fileImage" accept="image/png,image/jpeg" hidden><input type="file" id="fileBank" accept=".json,.pdf,.docx,.txt,.csv,.html,.htm" hidden><input type="file" id="fileBackup" accept="application/json,.json" hidden><div id="toast" role="status"></div>
 <dialog id="importDialog" class="import-dialog"><div class="dialoghead">
 <h2>Revisar preguntas importadas</h2>
@@ -367,7 +392,7 @@
 <div id="importList"></div>
 <div class="dialogfoot">
 <button class="outline" data-close="importDialog">Cancelar</button><button class="primary" id="importConfirm">Importar confirmadas</button>
-</div></dialog><script src="vendor/jszip.min.js"></script><script src="i18n.js"></script><script src="browser-store.js"></script><script src="browser-import.js"></script><script src="import.js"></script><script src="math.js"></script><script src="pages.js"></script><script src="latex.js"></script><script src="lists.js"></script><script src="web-init.js"></script><script src="document-catalog.js"></script><script src="exam-planner.js"></script><script src="app.js"></script>
+</div></dialog><script src="vendor/jszip.min.js"></script><script src="i18n.js"></script><script src="release.js"></script><script src="browser-store.js"></script><script src="browser-import.js"></script><script src="import.js"></script><script src="math.js"></script><script src="pages.js"></script><script src="latex.js"></script><script src="lists.js"></script><script src="web-init.js"></script><script src="document-catalog.js"></script><script src="exam-planner.js"></script><script src="app.js"></script>
 </body>
 </html>
 

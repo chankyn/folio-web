@@ -21,11 +21,17 @@
     }
     let state = { docs: [demo], active: demo.id, bank: [], nextQuestionNumber: 1 };
     let saveQueue = Promise.resolve(), bankVersion = 0, bankSyncedVersion = 0;
-    let storageError = null;
+    let storageError = null, checkpointFailed = false;
     try {
         const restored = await FolioStore.load();
         if (restored?.docs?.length)
             state = restored;
+        try {
+            await FolioStore.checkpoint(FOLIO_RELEASE, restored);
+        } catch (error) {
+            checkpointFailed = true;
+            console.warn('Folio: recovery checkpoint', error);
+        }
     }
     catch (err) {
         storageError = err;
@@ -410,6 +416,7 @@
         if (view === 'bank')
             renderBank();
         if (view === 'exam') {
+            refreshExamFilters();
             renderWeights();
             updateExam();
         }
@@ -574,9 +581,11 @@
                 continue;
             }
             for (const attr of [...el.attributes]) {
-                if (!['style', 'align', 'class', 'contenteditable', 'data-pagebreak', 'data-latex', 'data-question-id', 'data-question-number', 'data-bank-id', 'role', 'src', 'width', 'alt', 'color', 'face', 'size', 'data-list-style', 'data-marker'].includes(attr.name))
+                if (!['style', 'align', 'class', 'contenteditable', 'data-pagebreak', 'data-latex', 'data-question-id', 'data-question-number', 'data-bank-id', 'data-pinned', 'role', 'src', 'width', 'alt', 'color', 'face', 'size', 'data-list-style', 'data-marker'].includes(attr.name))
                     el.removeAttribute(attr.name);
             }
+            if (el.hasAttribute('data-pinned') && (el.tagName !== 'P' || el.dataset.pinned !== '1'))
+                el.removeAttribute('data-pinned');
             if (el.hasAttribute('data-question-number')) {
                 const number = Number(el.getAttribute('data-question-number'));
                 if (el.tagName !== 'P' || !Number.isSafeInteger(number) || number < 1)
@@ -781,12 +790,55 @@
     function searchable(q) {
         let x = bankSearchCache.get(q);
         if (x === undefined) {
-            x = [q.displayId, q.id, q.text, q.topic, ...q.options.map(a => a.text)].join(' ').toLocaleLowerCase('es');
+            x = [q.displayId, q.id, q.text, q.topic, ...FolioImport.tags(q.tags), ...q.options.map(a => a.text)].join(' ').toLocaleLowerCase('es');
             bankSearchCache.set(q, x);
         }
         return x;
     }
+    const tagKey = tag => tag.toLocaleLowerCase('es');
+    function matchesTag(q, id) {
+        const selected = byId(id).value;
+        const tags = FolioImport.tags(q.tags);
+        return !selected || (selected === '-' ? !tags.length : tags.some(tag => ':' + tagKey(tag) === selected));
+    }
+    function refreshTags() {
+        const labels = FolioImport.tags(state.bank.flatMap(q => FolioImport.tags(q.tags)));
+        labels.sort((a, b) => a.localeCompare(b, 'es'));
+        const select = byId('tagFilter'), old = select.value;
+        select.replaceChildren(new Option(t('Todas las etiquetas'), ''), new Option(t('Sin etiquetas'), '-'));
+        for (const tag of labels) {
+            const option = new Option(tag, ':' + tagKey(tag));
+            option.setAttribute('data-no-translate', '');
+            select.add(option);
+        }
+        select.value = old;
+        if (select.selectedIndex < 0) select.value = '';
+    }
+    const selectedQuestions = new Set();
+    function updateSelection() {
+        byId('selectedCount').textContent = t('Seleccionadas') + ' · ' + selectedQuestions.size;
+        byId('clearSelection').disabled = !selectedQuestions.size;
+        byId('applyTags').disabled = !selectedQuestions.size || !FolioImport.tags(byId('bulkTags').value).length;
+    }
+    byId('bulkTags').oninput = updateSelection;
+    byId('clearSelection').onclick = () => {
+        selectedQuestions.clear();
+        renderBank();
+    };
+    byId('applyTags').onclick = () => {
+        const labels = FolioImport.tags(byId('bulkTags').value);
+        if (!labels.length || !selectedQuestions.size) return;
+        state.bank = state.bank.map(q => selectedQuestions.has(q.id)
+            ? { ...q, tags: FolioImport.tags([...FolioImport.tags(q.tags), ...labels]) } : q);
+        markBankDirty();
+        persist();
+        selectedQuestions.clear();
+        byId('bulkTags').value = '';
+        renderBank();
+        toast('Etiquetas añadidas.');
+    };
     function renderBank() {
+        refreshTags();
         const bank = state.bank, ts = topics(), filter = byId('topicFilter'), old = filter.value;
         const signature = ts.join('\u001f');
         if (signature !== topicSignature) {
@@ -800,7 +852,13 @@
         byId('statTopics').textContent = ts.length;
         byId('statHard').textContent = bank.filter(q => q.difficulty === 'Difícil').length;
         const search = byId('search').value.toLocaleLowerCase('es');
-        const filtered = bank.filter(q => (!filter.value || q.topic === filter.value) && (!byId('difficultyFilter').value || q.difficulty === byId('difficultyFilter').value) && (!search || searchable(q).includes(search)));
+        const filtered = bank.filter(q => matchesTag(q, 'tagFilter') && (!filter.value || q.topic === filter.value) && (!byId('difficultyFilter').value || q.difficulty === byId('difficultyFilter').value) && (!search || searchable(q).includes(search)));
+        byId('selectResults').disabled = !filtered.length;
+        byId('selectResults').onclick = () => {
+            filtered.forEach(q => selectedQuestions.add(q.id));
+            renderBank();
+        };
+        updateSelection();
         byId('questions').replaceChildren();
         if (!filtered.length) {
             byId('questions').innerHTML = `<div class="empty"><strong>${bank.length ? 'No hay coincidencias' : 'Tu banco está vacío'}</strong>${bank.length ? 'Prueba otros filtros.' : 'Añade tu primera pregunta para empezar a crear exámenes.'}</div>`;
@@ -810,10 +868,21 @@
         for (const q of filtered.slice(bankPage * pageSize, (bankPage + 1) * pageSize)) {
             const row = document.createElement('div');
             row.className = 'question';
-            row.innerHTML = `<div class="question-main"><h3>${escapeHTML(q.text)}</h3><small class="question-id">ID: <code data-no-translate>${escapeHTML(q.displayId)}</code></small><div class="chips"><span class="chip" data-no-translate>${escapeHTML(q.topic)}</span><span class="chip">${escapeHTML(q.difficulty)}</span><span class="chip correct">${q.options.length} respuestas</span></div><div class="qanswers">${q.options.map((a, i) => `<div class="${a.id === q.correct ? 'correcttext' : ''}">${String.fromCharCode(97 + i)}. ${escapeHTML(a.text)}${a.id === q.correct ? ' ✓' : ''}</div>`).join('')}</div></div><div class="qactions"><button title="Editar pregunta">Editar</button><button title="Eliminar pregunta" class="danger">Eliminar</button><button class="add-question outline" title="${escapeHTML(t('＋ Añadir al documento'))}">${escapeHTML(t('＋ Añadir al documento'))}</button><button class="add-question-shuffled outline" title="${escapeHTML(t('＋ Añadir con respuestas mezcladas'))}">${escapeHTML(t('＋ Añadir con respuestas mezcladas'))}</button></div>`;
+            row.innerHTML = `<div class="question-main"><h3>${escapeHTML(q.text)}</h3><small class="question-id">ID: <code data-no-translate>${escapeHTML(q.displayId)}</code></small><div class="chips"><span class="chip" data-no-translate>${escapeHTML(q.topic)}</span><span class="chip">${escapeHTML(q.difficulty)}</span>${FolioImport.tags(q.tags).map(tag => `<span class="chip" data-no-translate>#${escapeHTML(tag)}</span>`).join('')}<span class="chip correct">${q.options.length} respuestas</span></div><div class="qanswers">${q.options.map((a, i) => `<div class="${a.id === q.correct ? 'correcttext' : ''}">${String.fromCharCode(97 + i)}. ${escapeHTML(a.text)}${a.pinned === true ? ' · ' + escapeHTML(t('Anclada')) : ''}${a.id === q.correct ? ' ✓' : ''}</div>`).join('')}</div></div><div class="qactions"><button title="Editar pregunta">Editar</button><button title="Eliminar pregunta" class="danger">Eliminar</button><button class="add-question outline" title="${escapeHTML(t('＋ Añadir al documento'))}">${escapeHTML(t('＋ Añadir al documento'))}</button><button class="add-question-shuffled outline" title="${escapeHTML(t('＋ Añadir con respuestas mezcladas'))}">${escapeHTML(t('＋ Añadir con respuestas mezcladas'))}</button></div>`;
+            const check = document.createElement('input');
+            check.type = 'checkbox';
+            check.checked = selectedQuestions.has(q.id);
+            check.setAttribute('aria-label', t('Seleccionar pregunta') + ' ' + q.displayId);
+            check.onchange = () => {
+                if (check.checked) selectedQuestions.add(q.id);
+                else selectedQuestions.delete(q.id);
+                updateSelection();
+            };
+            row.querySelector('.question-main').prepend(check);
             row.querySelectorAll('button')[0].onclick = () => openQuestion(q);
             row.querySelectorAll('button')[1].onclick = () => {
                 if (confirm('¿Eliminar esta pregunta del banco?')) {
+                    selectedQuestions.delete(q.id);
                     state.bank = state.bank.filter(x => x.id !== q.id);
                     markBankDirty();
                     persist();
@@ -840,9 +909,9 @@
         }
     }
     let searchTimer;
-    for (const id of ['search', 'topicFilter', 'difficultyFilter'])
+    for (const id of ['search', 'tagFilter', 'topicFilter', 'difficultyFilter'])
         byId(id).addEventListener(id === 'search' ? 'input' : 'change', id === 'search' ? () => { bankPage = 0; clearTimeout(searchTimer); searchTimer = setTimeout(renderBank, 150); } : () => { bankPage = 0; renderBank(); });
-    function optionRow(text = '', correct = false) {
+    function optionRow(text = '', correct = false, pinned = false) {
         const row = document.createElement('div');
         row.className = 'optionrow';
         const radio = document.createElement('input');
@@ -870,19 +939,26 @@
                 byId('qOptions').querySelector('input[type=radio]').checked = true;
             }
         };
-        row.append(radio, answer, remove);
+        const label = document.createElement('label');
+        label.className = 'check pin-option';
+        const pin = document.createElement('input');
+        pin.type = 'checkbox';
+        pin.checked = pinned;
+        label.append(pin, document.createTextNode(t('Anclar')));
+        row.append(radio, answer, label, remove);
         byId('qOptions').append(row);
     }
     function openQuestion(question = null) {
         questionId = question?.id || null;
         byId('questionHeading').textContent = question ? 'Editar pregunta' : 'Nueva pregunta';
         byId('qText').value = question?.text || '';
+        byId('qTags').value = FolioImport.tags(question?.tags).join(', ');
         byId('qTopic').value = question?.topic || '';
         byId('qDifficulty').value = question?.difficulty || 'Media';
         byId('qExplanation').value = question?.explanation || '';
         byId('qOptions').replaceChildren();
         if (question) {
-            question.options.forEach(option => optionRow(option.text, option.id === question.correct));
+            question.options.forEach(option => optionRow(option.text, option.id === question.correct, option.pinned === true));
         }
         else {
             for (let index = 0; index < 4; index++)
@@ -899,9 +975,9 @@
     };
     byId('questionForm').onsubmit = ev => {
         ev.preventDefault();
-        const rows = [...byId('qOptions').children], options = rows.map(r => ({ id: createId(), text: r.querySelector('input[type=text]').value.trim() })), idx = rows.findIndex(r => r.querySelector('input[type=radio]').checked);
+        const rows = [...byId('qOptions').children], options = rows.map(r => ({ id: createId(), text: r.querySelector('input[type=text]').value.trim(), pinned: r.querySelector('.pin-option input').checked })), idx = rows.findIndex(r => r.querySelector('input[type=radio]').checked);
         const existingQuestion = questionId && state.bank.find(question => question.id === questionId);
-        const q = { id: questionId || createId(), displayId: existingQuestion?.displayId, text: byId('qText').value.trim(), topic: byId('qTopic').value.trim(), difficulty: byId('qDifficulty').value, options, correct: options[idx]?.id, explanation: byId('qExplanation').value.trim() };
+        const q = { id: questionId || createId(), displayId: existingQuestion?.displayId, text: byId('qText').value.trim(), topic: byId('qTopic').value.trim(), tags: FolioImport.tags(byId('qTags').value), difficulty: byId('qDifficulty').value, options, correct: options[idx]?.id, explanation: byId('qExplanation').value.trim() };
         if (!q.text || !q.topic || !q.correct || options.some(o => !o.text)) {
             toast('Completa todos los campos y marca una respuesta correcta.');
             return;
@@ -947,7 +1023,7 @@
         };
         const prompt = `<span class="exam-marker">${number}. </span>${escapeHTML(q.text).replace(/\n/g, '<br>')}`;
         const answers = options.map((o, index) =>
-            `<p><span class="exam-marker">${String.fromCharCode(97 + index)}) </span>${escapeHTML(o.text).replace(/\n/g, '<br>')}</p>`
+            `<p${o.pinned === true ? ' data-pinned="1"' : ''}><span class="exam-marker">${String.fromCharCode(97 + index)}) </span>${escapeHTML(o.text).replace(/\n/g, '<br>')}</p>`
         ).join('');
         return `<div class="exam-item" style="--option-gap:${gap('examOptionGap')}pt;--question-gap:${gap('examQuestionGap')}pt"><p ${metadata}>${byId('examBold').checked ? `<b>${prompt}</b>` : prompt}</p>${answers}</div>`;
     }
@@ -989,7 +1065,7 @@
             }
         }
         const editor = byId('editor'), number = nextQuestionNumber(editor);
-        const options = shuffleAnswers ? shuffle(q.options) : q.options.slice();
+        const options = shuffleAnswers ? FolioExams.shuffleOptions(q.options) : q.options.slice();
         // insertHTML can merge the first paragraph into the current line
         // and discard the wrapper that holds the question spacing.
         const holder = document.createElement('div');
@@ -1215,7 +1291,8 @@
             const number = numbers[index];
             prompt.setAttribute('data-question-number', String(number));
             prompt.querySelector('.exam-marker').textContent = `${number}. `;
-            const order = changedOrder(options);
+            const order = FolioExams.shuffleOptions(options, changedOrder,
+                option => option.dataset.pinned === '1');
             replaceAtExistingPositions(options, order);
             order.forEach((option, i) => {
                 option.querySelector('.exam-marker').textContent = `${String.fromCharCode(97 + i)}) `;
@@ -1355,6 +1432,20 @@
         byId('documentExamBold').checked = style.bold;
         byId('documentOptionGap').value = style.option;
         byId('documentQuestionGap').value = style.question;
+        const list = byId('pinList');
+        list.replaceChildren();
+        byId('documentPins').hidden = scope.value === 'all';
+        if (scope.value !== 'all') {
+            for (const option of [...item.querySelectorAll(':scope > p')].slice(1)) {
+                const label = document.createElement('label');
+                label.className = 'check';
+                const pin = document.createElement('input');
+                pin.type = 'checkbox';
+                pin.checked = option.dataset.pinned === '1';
+                label.append(pin, document.createTextNode(option.textContent));
+                list.append(label);
+            }
+        }
     };
     byId('openQuestionFormat').onclick = () => {
         saveEditor();
@@ -1391,7 +1482,14 @@
                 if (item !== selected)
                     item.replaceWith(...lines);
             }
-            applyQuestionStyle(selected, format);
+            const options = [...selected.querySelectorAll(':scope > p')].slice(1);
+            byId('pinList').querySelectorAll('input').forEach((pin, index) => {
+                if (pin.checked) options[index].dataset.pinned = '1';
+                else options[index].removeAttribute('data-pinned');
+            });
+            const previous = readQuestionStyle(selected);
+            if (Object.keys(format).some(key => format[key] !== previous[key]))
+                applyQuestionStyle(selected, format);
         }
         const editor = byId('editor');
         selection = null;
@@ -1415,11 +1513,102 @@
         }
         byId('pickDialog').showModal();
     };
-    function candidates() { return state.bank.filter(q => !byId('examDifficulty').value || q.difficulty === byId('examDifficulty').value); }
+    const quotas = { topics: new Map(), tags: new Map() };
+    const checkedValues = id => new Set([...byId(id).querySelectorAll('input:checked')].map(input => input.value));
+    const tagValues = q => {
+        const labels = FolioImport.tags(q.tags);
+        return labels.length ? labels.map(label => ':' + tagKey(label)) : ['-'];
+    };
+    function refreshExamFilters() {
+        const labels = FolioImport.tags(state.bank.flatMap(q => FolioImport.tags(q.tags)));
+        const entries = labels.sort((a,b) => a.localeCompare(b, 'es')).map(label => [':' + tagKey(label), label]);
+        if (state.bank.some(q => !FolioImport.tags(q.tags).length)) entries.push(['-', t('Sin etiquetas')]);
+        function fill(id, rows) {
+            const selected = checkedValues(id);
+            const box = byId(id);
+            box.replaceChildren();
+            for (const [value, name] of rows) {
+                const label = document.createElement('label');
+                label.className = 'check';
+                label.setAttribute('data-no-translate', '');
+                const input = document.createElement('input');
+                input.type = 'checkbox';
+                input.value = value;
+                input.checked = selected.has(value);
+                label.append(input, document.createTextNode(name));
+                box.append(label);
+            }
+        }
+        fill('examTopics', topics().map(topic => [topic, topic]));
+        fill('examTags', entries);
+    }
+    byId('clearExamFilters').onclick = () => {
+        all('.exam-filters input').forEach(input => input.checked = false);
+        renderWeights();
+        updateExam();
+    };
+    function candidates() {
+        const subjects = checkedValues('examTopics'), tags = [...checkedValues('examTags')];
+        const difficulty = byId('examDifficulty').value;
+        const match = byId('tagMode').value === 'all' ? 'every' : 'some';
+        return state.bank.filter(q => {
+            if (difficulty && difficulty !== q.difficulty) return false;
+            if (subjects.size && !subjects.has(q.topic)) return false;
+            const values = tagValues(q);
+            return !tags.length || tags[match](tag => values.includes(tag));
+        });
+    }
+    function groupsFor(pool, mode) {
+        const groups = new Map();
+        const choices = byId(mode === 'topics' ? 'examTopics' : 'examTags');
+        const selected = checkedValues(choices.id);
+        for (const input of choices.querySelectorAll('input')) {
+            if (selected.size && !selected.has(input.value)) continue;
+            groups.set(input.value, { key: input.value, label: input.parentNode.textContent,
+                n: quotas[mode].get(input.value) ?? 0, items: [] });
+        }
+        for (const q of pool) {
+            for (const key of mode === 'topics' ? [q.topic] : tagValues(q))
+                groups.get(key)?.items.push(q);
+        }
+        return [...groups.values()];
+    }
+    let previousCount = null;
     function renderWeights() {
-        const ts = topics(candidates()), container = byId('weights');
-        container.classList.toggle('hidden', byId('distribution').value !== 'weighted');
+        const mode = byId('distribution').value, container = byId('weights');
+        const pool = candidates(), ts = topics(pool);
+        const exact = Object.hasOwn(quotas, mode);
+        const count = byId('examN');
+        if (exact && previousCount === null) previousCount = count.value;
+        if (!exact && previousCount !== null) {
+            count.value = previousCount;
+            previousCount = null;
+        }
+        count.readOnly = exact;
+        container.classList.toggle('hidden', mode === 'random');
         container.replaceChildren();
+        if (exact) {
+            for (const group of groupsFor(pool, mode)) {
+                const row = document.createElement('label');
+                row.className = 'weightrow';
+                const label = document.createElement('span');
+                label.setAttribute('data-no-translate', '');
+                label.textContent = group.label + ' (' + group.items.length + ')';
+                const input = document.createElement('input');
+                input.type = 'number';
+                input.min = 0;
+                input.max = Math.min(500, group.items.length);
+                input.value = group.n;
+                input.oninput = () => {
+                    quotas[mode].set(group.key, input.value === '' ? 0 : input.valueAsNumber);
+                    updateExam();
+                };
+                row.append(label, input);
+                container.append(row);
+            }
+            return;
+        }
+        if (mode === 'random') return;
         if (!ts.length) {
             container.textContent = 'No hay temas disponibles.';
             return;
@@ -1436,6 +1625,12 @@
         }
     }
     function planExam() {
+        const mode = byId('distribution').value;
+        if (Object.hasOwn(quotas, mode)) {
+            const pool = candidates(), groups = groupsFor(pool, mode);
+            byId('examN').value = groups.reduce((sum, g) => sum + g.n, 0);
+            return FolioExams.exact(pool, groups);
+        }
         return FolioExams.plan(candidates(), byId('examN').value, byId('distribution').value, weights);
     }
     function updateExam() {
@@ -1443,14 +1638,14 @@
         byId('examAvailability').textContent = `${p.pool.length} preguntas disponibles con los filtros actuales.`;
         byId('examDetails').innerHTML = p.alloc ? p.alloc.map(x => `<div class="summaryline"><span>${escapeHTML(x.topic)}</span><b>${x.n} / ${x.available}</b></div>`).join('') : '';
         if (p.error)
-            byId('examDetails').insertAdjacentHTML('beforeend', `<p class="error" style="color:#b33f3f">${escapeHTML(p.error)}</p>`);
+            byId('examDetails').insertAdjacentHTML('beforeend', `<p class="error" style="color:#b33f3f">${escapeHTML(t(p.error))}</p>`);
         else
             byId('examDetails').insertAdjacentHTML('beforeend', `<div class="summaryline"><span>${t('Total de preguntas')}</span><b>${p.n}</b></div><div class="summaryline"><span>${t('Solucionario')}</span><b>${byId('answerKey').checked ? t('Sí') : t('No')}</b></div>`);
         byId('generateExam').disabled = !!p.error;
     }
-    for (const id of ['examN', 'examDifficulty', 'distribution', 'shuffleQ', 'shuffleA', 'answerKey'])
+    for (const id of ['examN', 'examDifficulty', 'examTags', 'examTopics', 'tagMode', 'distribution', 'shuffleQ', 'shuffleA', 'answerKey'])
         byId(id).addEventListener(id === 'examN' ? 'input' : 'change', () => {
-            if (['examDifficulty', 'distribution'].includes(id))
+            if (['examDifficulty', 'examTags', 'examTopics', 'tagMode', 'distribution'].includes(id))
                 renderWeights();
             updateExam();
         });
@@ -1462,14 +1657,14 @@
         const plan = planExam();
         if (plan.error)
             return toast(plan.error);
-        let selected = plan.alloc ? plan.alloc.flatMap(a => shuffle(plan.pool.filter(q => q.topic === a.topic)).slice(0, a.n)) : shuffle(plan.pool).slice(0, plan.n);
+        let selected = plan.selected || (plan.alloc ? plan.alloc.flatMap(a => shuffle(plan.pool.filter(q => q.topic === a.topic)).slice(0, a.n)) : shuffle(plan.pool).slice(0, plan.n));
         if (byId('shuffleQ').checked)
             selected = shuffle(selected);
         else {
             const order = new Map(state.bank.map((q, i) => [q.id, i]));
             selected.sort((a, b) => order.get(a.id) - order.get(b.id));
         }
-        const title = byId('examTitle').value.trim() || t('Examen tipo test'), subject = byId('examSubject').value.trim(), instr = byId('examInstructions').value.trim(), items = selected.map(q => ({ q, options: byId('shuffleA').checked ? shuffle(q.options) : q.options.slice() }));
+        const title = byId('examTitle').value.trim() || t('Examen tipo test'), subject = byId('examSubject').value.trim(), instr = byId('examInstructions').value.trim(), items = selected.map(q => ({ q, options: byId('shuffleA').checked ? FolioExams.shuffleOptions(q.options) : q.options.slice() }));
         const examId = createId();
         let html = `<h1>${escapeHTML(title)}</h1>${subject ? `<p>${escapeHTML(subject)}</p>` : ''}${byId('examIdentity').checked ? `<p>${t('Nombre y apellidos:')} __________________________________</p><p>${t('Fecha:')} ____________________</p>` : ''}${instr ? `<p><i>${escapeHTML(instr).replace(/\n/g, '<br>')}</i></p>` : ''}<hr>` + items.map((x, i) => questionHTML(x.q, i + 1, x.options)).join('');
         const exam = newDocument(title, html);
@@ -1637,8 +1832,10 @@
         }
     });
     function validQuestion(q) { return q && typeof q.text === 'string' && q.text.trim() && typeof q.topic === 'string' && q.topic.trim() && ['Fácil', 'Media', 'Difícil'].includes(q.difficulty) && Array.isArray(q.options) && q.options.length >= 2 && q.options.length <= 10 && q.options.every(o => o && typeof o.id === 'string' && typeof o.text === 'string' && o.text.trim()) && new Set(q.options.map(o => o.id)).size === q.options.length && q.options.some(o => o.id === q.correct); }
-    function normalizeQuestion(q) { return { id: createId(), displayId: Number.isSafeInteger(q.displayId) && q.displayId > 0 ? q.displayId : undefined, text: q.text, topic: q.topic, difficulty: q.difficulty, options: q.options.map(o => ({ id: o.id, text: o.text })), correct: q.correct, explanation: typeof q.explanation === 'string' ? q.explanation : '' }; }
+    function normalizeQuestion(q) { return { id: createId(), displayId: Number.isSafeInteger(q.displayId) && q.displayId > 0 ? q.displayId : undefined, text: q.text, topic: q.topic, tags: FolioImport.tags(q.tags), difficulty: q.difficulty, options: q.options.map(o => ({ id: o.id, text: o.text, pinned: o.pinned === true })), correct: q.correct, explanation: typeof q.explanation === 'string' ? q.explanation : '' }; }
     function jsonDownload(data, name) { download(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), name); }
+    byId('exportCSV').onclick = () => download(
+        new Blob([FolioImport.exportCSV(state.bank)], { type: 'text/csv;charset=utf-8' }), 'folio-banco.csv');
     byId('exportBank').onclick = () => jsonDownload({ version: 1, questions: state.bank }, 'folio-banco.json');
     byId('importBank').onclick = () => byId('fileBank').click();
     let pendingImport = [];
@@ -1696,7 +1893,13 @@
             difficultySelect.value = q.difficulty;
             difficultySelect.onchange = () => q.difficulty = difficultySelect.value;
             difficultyLabel.append(difficultySelect);
-            metadata.append(topicLabel, difficultyLabel);
+            const tagsLabel = document.createElement('label');
+            tagsLabel.textContent = t('Etiquetas opcionales');
+            const tagsInput = document.createElement('input');
+            tagsInput.value = FolioImport.tags(q.tags).join(', ');
+            tagsInput.oninput = () => { q.tags = FolioImport.tags(tagsInput.value); };
+            tagsLabel.append(tagsInput);
+            metadata.append(topicLabel, difficultyLabel, tagsLabel);
             row.append(metadata);
             for (const [j, o] of q.options.entries()) {
                 const label = document.createElement('label'), radio = document.createElement('input');
@@ -1760,8 +1963,8 @@
                 skipped++;
                 continue;
             }
-            const options = q.options.map(text => ({ id: createId(), text }));
-            state.bank.push({ id: createId(), displayId: takeQuestionDisplayId(), text: q.text, topic: q.topic.trim(), difficulty: q.difficulty, options, correct: options[q.answer].id, explanation: q.explanation || '' });
+            const options = q.options.map((text, index) => ({ id: createId(), text, pinned: q.pins?.[index] === true }));
+            state.bank.push({ id: createId(), displayId: takeQuestionDisplayId(), text: q.text, topic: q.topic.trim(), tags: FolioImport.tags(q.tags), difficulty: q.difficulty, options, correct: options[q.answer].id, explanation: q.explanation || '' });
             existing.add(q.text.trim().toLowerCase());
             n++;
         }
@@ -1788,7 +1991,7 @@
                 const data = JSON.parse(await f.text()), qs = Array.isArray(data) ? data : data.questions;
                 if (!Array.isArray(qs) || !qs.every(validQuestion))
                     throw Error('Formato JSON de Folio no válido.');
-                items = qs.map(q => ({ text: q.text, options: q.options.map(o => o.text), answer: q.options.findIndex(o => o.id === q.correct), topic: q.topic, difficulty: q.difficulty, explanation: q.explanation, evidence: 'Respuesta del archivo JSON' }));
+                items = qs.map(q => ({ text: q.text, options: q.options.map(o => o.text), pins: q.options.map(o => o.pinned === true), answer: q.options.findIndex(o => o.id === q.correct), topic: q.topic, tags: FolioImport.tags(q.tags), difficulty: q.difficulty, explanation: q.explanation, evidence: 'Respuesta del archivo JSON' }));
             }
             else if (/\.(html?|txt|csv)$/i.test(f.name)) {
                 items = FolioImport.parseFile(await f.text(), f.name);
@@ -1797,6 +2000,10 @@
                 const data = await FolioBinaryImport.parse(f);
                 items = FolioImport.parseLines(data.lines || []);
                 warning = data.warning || '';
+                if (!items.length && data.styled?.length) {
+                    items = FolioImport.parseLines(data.styled);
+                    warning = 'Revisa las respuestas. No se pudieron leer las marcas gráficas.';
+                }
             }
             if (!items.length)
                 throw Error('No se encontraron preguntas con opciones reconocibles. ' + warning);
@@ -1809,6 +2016,15 @@
             button.disabled = false;
             button.textContent = 'Importar banco';
         }
+    };
+    byId('requestPersistence').onclick = async () => {
+        let granted = false;
+        try {
+            granted = await navigator.storage?.persist?.();
+        } catch (error) { console.warn(error); }
+        byId('persistenceResult').textContent = t(granted
+            ? 'Almacenamiento persistente concedido.'
+            : 'No se concedió almacenamiento persistente. Exporta copias en JSON.');
     };
     byId('backup').onclick = () => { saveEditor(); jsonDownload({ version: 2, exportedAt: new Date().toISOString(), ...state }, 'folio-espacio.json'); };
     byId('restore').onclick = () => byId('fileBackup').click();
@@ -1843,7 +2059,7 @@
             const row = document.createElement('div');
             row.className = 'recovery-item';
             const details = document.createElement('div');
-            details.textContent = readableDate(item.created);
+            details.textContent = [item.label, readableDate(item.created)].filter(Boolean).join(' · ');
             const size = document.createElement('small');
             size.textContent = (item.size / 1024).toFixed(0) + ' KB';
             details.append(size);
@@ -1913,6 +2129,7 @@
                 bank: x.bank.map(q => ({ ...normalizeQuestion(q), id: typeof q.id === 'string' && /^[\w-]{1,128}$/.test(q.id) ? q.id : createId() })),
                 nextQuestionNumber: x.nextQuestionNumber
             };
+            selectedQuestions.clear();
             initializeQuestionDisplayIds();
             state.active = state.docs[0].id;
             openTabs = state.docs.map(d => d.id);
@@ -1955,6 +2172,8 @@
     byId('engineState').textContent = t('100 % local · IndexedDB');
     if (storageError)
         toast('Almacenamiento IndexedDB no disponible: ' + storageError.message);
+    else if (checkpointFailed)
+        toast('No se pudo crear la copia local. Exporta el espacio completo en JSON.');
     else
         saveQueue.then(() => FolioStore.backupIfDue()).catch(err => console.warn('Copia automática:', err));
 })();

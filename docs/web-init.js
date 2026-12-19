@@ -42,7 +42,7 @@ if (document.readyState === 'loading') {
 }
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  const register = () => navigator.serviceWorker.register('./sw.js')
+  const register = () => navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
     .catch(error => console.warn('Modo sin conexión no disponible:', error));
 
   if (document.readyState === 'complete') register();

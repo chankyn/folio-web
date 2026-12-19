@@ -69,6 +69,8 @@ const FolioImport = (() => {
                 signals.push({ score: 75, why: 'Color distintivo' });
             if (r.highlight)
                 signals.push({ score: 75, why: 'Resaltado' });
+            if (r.italic)
+                signals.push({ score: 44, why: 'Cursiva distintiva' });
             if (r.bold)
                 signals.push({ score: 45, why: 'Negrita distintiva' });
             if (r.underline)
@@ -142,37 +144,100 @@ const FolioImport = (() => {
         finish();
         return out;
     }
-    function parseCSV(text) { let sep = text.split(/\r?\n/)[0].includes(';') ? ';' : ','; let rows = [], row = [], s = '', quoted = false; for (let i = 0; i < text.length; i++) {
-        const c = text[i];
-        if (c === '"') {
-            if (quoted && text[i + 1] === '"') {
-                s += '"';
-                i++;
+    function tags(value) {
+        const seen = new Set();
+        const result = [];
+        for (const raw of Array.isArray(value) ? value : [value]) {
+            if (typeof raw !== 'string') continue;
+            for (const word of raw.split(/[,;|\n]/)) {
+                const tag = word.normalize('NFC').trim().replace(/\s+/g, ' ');
+                const key = tag.toLocaleLowerCase('es');
+                if (tag && !seen.has(key)) {
+                    seen.add(key);
+                    result.push(tag);
+                }
             }
-            else
-                quoted = !quoted;
         }
-        else if (!quoted && c === sep) {
-            row.push(s);
-            s = '';
+        return result;
+    }
+    function exportCSV(bank) {
+        const count = Math.max(2, bank.reduce((max, q) => Math.max(max, q.options.length), 0));
+        const letters = Array.from({ length: count }, (_, i) => String.fromCharCode(65 + i));
+        const rows = [['Pregunta', ...letters, 'Correcta', 'Tema', 'Dificultad', 'Etiquetas', 'Explicación', 'Ancladas']];
+        for (const q of bank) {
+            rows.push([q.text, ...letters.map((_, i) => q.options[i]?.text || ''),
+                letters[q.options.findIndex(o => o.id === q.correct)] || '', q.topic,
+                q.difficulty, tags(q.tags).join(' | '), q.explanation || '',
+                letters.filter((_, i) => q.options[i]?.pinned === true).join(' | ')]);
         }
-        else if (!quoted && (c === '\n' || c === '\r')) {
-            if (c === '\r' && text[i + 1] === '\n')
-                i++;
-            row.push(s);
-            rows.push(row);
-            row = [];
-            s = '';
+        // Escape spreadsheet formulas and preserve literal leading apostrophes.
+        const cell = value => '"' + String(value).replace(/^(?='|\s*[=+@-]|[\t\r\n])/, "'").replace(/"/g, '""') + '"';
+        return '\ufeff' + rows.map(row => row.map(cell).join(';')).join('\r\n') + '\r\n';
+    }
+    function parseCSV(text) {
+        const sep = text.split(/\r?\n/, 1)[0].includes(';') ? ';' : ',';
+        const rows = [];
+        let row = [], field = '', quoted = false;
+        for (let i = 0; i < text.length; i++) {
+            const c = text[i];
+            if (c === '"') {
+                if (quoted && text[i + 1] === '"') {
+                    field += '"';
+                    i++;
+                } else quoted = !quoted;
+            } else if (!quoted && c === sep) {
+                row.push(field);
+                field = '';
+            } else if (!quoted && (c === '\n' || c === '\r')) {
+                if (c === '\r' && text[i + 1] === '\n') i++;
+                rows.push([...row, field]);
+                row = [];
+                field = '';
+            } else field += c;
         }
-        else
-            s += c;
-    } if (s || row.length) {
-        row.push(s);
-        rows.push(row);
-    } if (!rows.length)
-        return []; const h = rows.shift().map(x => normalize(x).toLowerCase()); let qi = h.findIndex(x => /^(pregunta|enunciado|question|text)$/.test(x)), ki = h.findIndex(x => /^(correcta|respuesta correcta|correct|answer|solución)$/.test(x)), ti = h.findIndex(x => /^(tema|topic|categor[ií]a)$/.test(x)), di = h.findIndex(x => /^(dificultad|difficulty|nivel)$/.test(x)), oi = h.map((x, i) => /^(?:opci[oó]n\s*|respuesta\s*|option\s*)?[a-j1-9]$/.test(x) ? i : -1).filter(i => i >= 0); if (qi < 0 || oi.length < 2)
-        throw Error('CSV: incluye columnas pregunta, A, B, C, D y correcta (letra).'); return rows.filter(r => normalize(r[qi])).map(r => { const options = oi.map(i => normalize(r[i])), k = normalize(r[ki]).toUpperCase(); let answer = /^[A-J]$/.test(k) ? k.charCodeAt(0) - 65 : options.findIndex(x => x.toUpperCase() === k); if (answer >= options.length)
-        answer = -1; const rawDifficulty = di >= 0 ? normalize(r[di]) : ''; const difficulty = { 'facil': 'Fácil', 'fácil': 'Fácil', 'easy': 'Fácil', 'media': 'Media', 'medio': 'Media', 'medium': 'Media', 'difícil': 'Difícil', 'dificil': 'Difícil', 'hard': 'Difícil' }[rawDifficulty.toLowerCase()]; return { text: normalize(r[qi]), options, answer, topic: ti >= 0 ? normalize(r[ti]) : '', difficulty, evidence: answer >= 0 ? 'Clave CSV' : 'Clave no identificada' }; }).filter(q => q.options.every(Boolean)); }
+        if (field || row.length) rows.push([...row, field]);
+        if (quoted) throw Error('CSV: hay comillas sin cerrar.');
+        if (!rows.length) return [];
+        const headers = rows.shift().map(x => normalize(x).toLowerCase());
+        const column = pattern => headers.findIndex(h => pattern.test(h));
+        const question = column(/^(pregunta|enunciado|question|text)$/);
+        const key = column(/^(correcta|respuesta correcta|correct|answer|soluci[oó]n)$/);
+        const topic = column(/^(tema|topic|categor[ií]a)$/);
+        const level = column(/^(dificultad|difficulty|nivel)$/);
+        const labels = column(/^(etiquetas?|tags?)$/);
+        const pins = column(/^(ancladas|fijas|pinned)$/);
+        const explanation = column(/^(explicaci[oó]n|explanation|feedback)$/);
+        const choices = [];
+        headers.forEach((h, i) => {
+            const m = h.match(/^(?:opci[oó]n\s*|respuesta\s*|option\s*)?([a-j]|10|[1-9])$/);
+            if (m) choices.push({ i, pos: /^[a-j]$/.test(m[1]) ? m[1].charCodeAt(0) - 97 : Number(m[1]) - 1 });
+        });
+        choices.sort((a,b) => a.pos - b.pos);
+        if (question < 0 || choices.length < 2 || new Set(choices.map(c => c.pos)).size !== choices.length)
+            throw Error('CSV: incluye una columna Pregunta y opciones distintas de A a J.');
+        const levels = { facil: 'Fácil', fácil: 'Fácil', easy: 'Fácil', media: 'Media', medio: 'Media',
+            medium: 'Media', difícil: 'Difícil', dificil: 'Difícil', hard: 'Difícil' };
+        const items = [];
+        rows.forEach((row, i) => {
+            const get = index => normalize(row[index]).replace(/^'(?='|\s*[=+@-]|[\t\r\n])/, '');
+            if (!row.some(normalize)) return;
+            const filled = choices.filter(c => get(c.i));
+            if (!get(question) || filled.length < 2 || row.length > headers.length)
+                throw Error('CSV: revisa la fila ' + (i + 2) + '.');
+            const options = filled.map(c => get(c.i));
+            const fixed = new Set(get(pins).toUpperCase().split(/[\s,;|]+/).filter(Boolean));
+            const pinned = filled.map(c => fixed.has(String.fromCharCode(65 + c.pos)));
+            if (pinned.filter(Boolean).length !== fixed.size)
+                throw Error('CSV: revisa las letras ancladas en la fila ' + (i + 2) + '.');
+            const k = get(key).toUpperCase();
+            const answer = /^[A-J]$/.test(k) ? filled.findIndex(c => c.pos === k.charCodeAt(0) - 65)
+                : options.findIndex(text => text.toUpperCase() === k);
+            items.push({ text: get(question), options, pins: pinned, answer, topic: get(topic), tags: tags(get(labels)),
+                explanation: get(explanation), difficulty: levels[get(level).toLowerCase()],
+                evidence: answer >= 0 ? 'Clave CSV' : 'Clave no identificada' });
+        });
+        return items;
+    }
     function parseHTML(html) { const d = new DOMParser().parseFromString(html, 'text/html'); d.querySelectorAll('script,style,iframe,object,svg').forEach(x => x.remove()); const lines = []; function walk(el) { if (el.nodeType !== 1)
         return; const tag = el.tagName; if (['P', 'LI', 'TD', 'H1', 'H2', 'H3', 'H4', 'DIV', 'TR'].includes(tag) && !el.querySelector('p,li,td,h1,h2,h3,h4,div,tr')) {
         const clones = [el, ...el.querySelectorAll('*')];
@@ -188,7 +253,7 @@ const FolioImport = (() => {
     function parseFile(text, name) { if (/\.csv$/i.test(name))
         return parseCSV(text); if (/\.html?$/i.test(name))
         return parseHTML(text); return parseLines(text.replace(/^\ufeff/, '').split(/\r?\n/)); }
-    return { parseLines, parseFile };
+    return { parseLines, parseFile, tags, exportCSV };
 })();
 if (typeof module !== 'undefined')
     module.exports = FolioImport;

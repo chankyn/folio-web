@@ -1,15 +1,17 @@
 'use strict';
 
 // Solo almacenamos el código de Folio. Los documentos nunca salen de IndexedDB.
-const CACHE_NAME = 'folio-web-assets-v1.0.7';
+importScripts('./release.js');
+const CACHE_NAME = 'folio-web-assets-v' + FOLIO_RELEASE;
 const PREVIOUS_CACHE_PREFIXES = ['folio-web-static-', 'folio-web-assets-'];
 const APP_FILES = [
   './', './index.html', './style.css', './i18n.js',
   './app.js', './document-catalog.js', './exam-planner.js',
   './import.js', './latex.js', './math.js', './lists.js', './pages.js',
-  './browser-store.js', './browser-import.js', './web-init.js',
+  './release.js', './browser-store.js', './browser-import.js', './web-init.js',
   './folio-icon.png', './manifest.webmanifest',
-  './vendor/jszip.min.js',
+  './vendor/jszip.min.js', './pdf-style.mjs',
+  './vendor/pdfjs/pdf.min.mjs', './vendor/pdfjs/pdf.worker.min.mjs',
   './wasm/wasm_exec.js', './wasm/import-worker.js', './wasm/folio-import.wasm'
 ];
 

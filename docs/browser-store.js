@@ -78,6 +78,30 @@ const FolioStore = (() => {
         lastDocDigests = next;
         if (nextQuestions) lastQuestionDigests = nextQuestions;
     }
+    // The release marker and its recovery point must commit together, even
+    // when several tabs open the same release at once.
+    async function checkpoint(release, workspace) {
+        const db = await open();
+        const tx = db.transaction(['meta', 'snapshots'], 'readwrite');
+        const meta = tx.objectStore('meta');
+        const request = meta.get('lastRelease');
+        request.onsuccess = () => {
+            if (request.result?.version === release) return;
+            if (workspace) {
+                const created = new Date().toISOString();
+                const store = tx.objectStore('snapshots');
+                store.put({ ...workspace, name: created + '_' + crypto.randomUUID(), created,
+                    label: 'Antes de actualizar a ' + release });
+                const keys = store.getAllKeys();
+                keys.onsuccess = () => {
+                    for (const key of keys.result.slice(0, -24)) store.delete(key);
+                };
+                meta.put({ key: 'lastAutomaticBackup', timestamp: Date.now() });
+            }
+            meta.put({ key: 'lastRelease', version: release });
+        };
+        await done(tx);
+    }
     async function createBackup(label = 'Manual') {
         const state = await load();
         if (!state)
@@ -132,5 +156,5 @@ const FolioStore = (() => {
         w.objectStore('meta').put({ key: 'lastAutomaticBackup', timestamp: Date.now() });
         await done(w);
     }
-    return { load, save, createBackup, listBackups, restoreBackup, backupIfDue };
+    return { load, save, checkpoint, createBackup, listBackups, restoreBackup, backupIfDue };
 })();
