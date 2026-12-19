@@ -440,51 +440,20 @@ small {
   background: transparent;
   box-shadow: none;
 }
-.paper.paged-mode .page-surfaces {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 0;
-  display: flex;
-  gap: var(--page-gap);
-  pointer-events: none;
-}
-.paper.paged-mode .page-surface {
-  position: relative;
-  flex: 0 0 auto;
-  box-sizing: border-box;
-  background: white;
-  border: 1px solid #dce2eb;
-  box-shadow: 0 3px 14px #3447601c;
-}
-.paper.paged-mode #editor {
-  position: absolute;
-  z-index: 1;
-  overflow: visible;
-  column-fill: auto;
-}
-.paper.paged-mode #editor [data-pagebreak="1"] {
-  break-after: column;
-  column-break-after: always;
-  height: 0;
-  min-height: 0;
+.canvas.paged-mode .ruler { display: none; }
+.canvas.paged-mode { align-items: flex-start; }
+.canvas.paged-mode #paperSheet { margin: 0 auto; }
+.paper.paged-mode #editor.pages-content {
+  width: 100%;
+  min-width: 0;
   margin: 0;
   padding: 0;
-  border: 0;
+  flex-direction: column;
+  align-items: stretch;
 }
-.paper.paged-mode #editor [data-pagebreak="1"]::before,
-.paper.paged-mode #editor [data-pagebreak="1"]::after {
-  display: none;
-}
-.canvas.paged-mode .ruler {
-  display: none;
-}
-.canvas.paged-mode {
-  align-items: flex-start;
-}
-.canvas.paged-mode #paperSheet {
-  margin: 0 auto;
-}
+.paper.paged-mode .folio-preview-page { margin: 0; cursor: text; }
+.paper.paged-mode .folio-page-body { margin: 0; }
+.folio-page-body > [data-pagebreak="1"] { display: none; }
 .paper h1 {
   font: 700 1.8em Georgia,serif;
   letter-spacing: 0;
@@ -1049,7 +1018,7 @@ dialog .optionrow .pin-option { margin: 0; flex: none; font-size: 13px; }
     min-height: 0 !important;
     outline: none !important;
   }
-  #editor [data-pagebreak="1"] {
+  #editor:not(.pages-content) [data-pagebreak="1"] {
     break-after: page;
     page-break-after: always;
     background: none !important;
@@ -1366,13 +1335,15 @@ dialog .optionrow .pin-option { margin: 0; flex: none; font-size: 13px; }
   color: #20262e;
 }
 .folio-page-body h1 {
-  font-size: 1.8em;
+  font: 700 1.8em Georgia, serif;
+  letter-spacing: 0;
   margin: .7em 0 .35em;
 }
 .folio-page-body h2 {
   font-size: 1.35em;
   margin: .7em 0 .35em;
 }
+.folio-page-body h3 { font-size: 1.15em; margin: .7em 0 .35em; }
 .folio-page-body p,.folio-page-body div {
   margin: 0 0 7px;
 }
@@ -1391,7 +1362,11 @@ dialog .optionrow .pin-option { margin: 0; flex: none; font-size: 13px; }
   max-height: 650px;
   object-fit: contain;
 }
-.folio-page-number {
+.folio-preview-page[data-page-number]::after {
+  content: attr(data-page-number);
+  pointer-events: none;
+  user-select: none;
+  font: 11px/1.2 Arial, sans-serif;
   position: absolute;
   bottom: 24px;
   left: 50%;
@@ -1417,8 +1392,9 @@ dialog .optionrow .pin-option { margin: 0; flex: none; font-size: 13px; }
   body.printing-pages > :not(#printPages) {
     display: none !important;
   }
+  #editor.pages-content { display: block !important; }
   #printPages {
-    display: flex !important;
+    display: block !important;
     align-items: flex-start !important;
     gap: 0 !important;
     min-width: 0 !important;
@@ -1426,13 +1402,17 @@ dialog .optionrow .pin-option { margin: 0; flex: none; font-size: 13px; }
     margin: 0 !important;
     overflow: visible !important;
   }
-  #printPages .folio-preview-page {
-    flex-shrink: 0;
+  #printPages .folio-preview-page, #editor.pages-content .folio-preview-page {
+    margin: 0 !important;
+    /* Leave room for subpixel rounding of physical paper sizes. */
+    height: calc(var(--paper-height) - 2px) !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
     box-shadow: none;
     break-after: page;
     page-break-after: always;
   }
-  #printPages .folio-preview-page:last-child {
+  #printPages .folio-preview-page:last-child, #editor.pages-content .folio-preview-page:last-child {
     break-after: auto;
     page-break-after: auto;
   }
@@ -2219,4 +2199,15 @@ html[lang="en"] [data-pagebreak="1"]::before {
 
 @media (max-width: 520px) {
   #questionFormatForm .fieldrow, #examView .fieldrow { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}
+
+:is(.paper, .folio-page-body) .exam-item.exam-continuation > p:first-child {
+  padding: 0 0 0 5.4em;
+  line-height: var(--answer-line, inherit);
+}
+.exam-item.exam-continuation > p:first-child .exam-marker {
+  width: 1.4em;
+  margin-left: -1.4em;
+  padding-right: 0;
+  text-align: left;
 }

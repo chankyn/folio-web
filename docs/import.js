@@ -163,12 +163,12 @@ const FolioImport = (() => {
     function exportCSV(bank) {
         const count = Math.max(2, bank.reduce((max, q) => Math.max(max, q.options.length), 0));
         const letters = Array.from({ length: count }, (_, i) => String.fromCharCode(65 + i));
-        const rows = [['Pregunta', ...letters, 'Correcta', 'Tema', 'Dificultad', 'Etiquetas', 'Explicación', 'Ancladas']];
+        const rows = [['Pregunta', ...letters, 'Correcta', 'Tema', 'Dificultad', 'Etiquetas', 'Explicación', 'Ancladas', 'Grupo de exclusión']];
         for (const q of bank) {
             rows.push([q.text, ...letters.map((_, i) => q.options[i]?.text || ''),
                 letters[q.options.findIndex(o => o.id === q.correct)] || '', q.topic,
                 q.difficulty, tags(q.tags).join(' | '), q.explanation || '',
-                letters.filter((_, i) => q.options[i]?.pinned === true).join(' | ')]);
+                letters.filter((_, i) => q.options[i]?.pinned === true).join(' | '), q.exclusionGroup || '']);
         }
         // Escape spreadsheet formulas and preserve literal leading apostrophes.
         const cell = value => '"' + String(value).replace(/^(?='|\s*[=+@-]|[\t\r\n])/, "'").replace(/"/g, '""') + '"';
@@ -204,6 +204,7 @@ const FolioImport = (() => {
         const key = column(/^(correcta|respuesta correcta|correct|answer|soluci[oó]n)$/);
         const topic = column(/^(tema|topic|categor[ií]a)$/);
         const level = column(/^(dificultad|difficulty|nivel)$/);
+        const group = column(/^(grupo de exclusi[oó]n|exclusiongroup|exclusion group)$/);
         const labels = column(/^(etiquetas?|tags?)$/);
         const pins = column(/^(ancladas|fijas|pinned)$/);
         const explanation = column(/^(explicaci[oó]n|explanation|feedback)$/);
@@ -232,7 +233,7 @@ const FolioImport = (() => {
             const k = get(key).toUpperCase();
             const answer = /^[A-J]$/.test(k) ? filled.findIndex(c => c.pos === k.charCodeAt(0) - 65)
                 : options.findIndex(text => text.toUpperCase() === k);
-            items.push({ text: get(question), options, pins: pinned, answer, topic: get(topic), tags: tags(get(labels)),
+            items.push({ text: get(question), options, pins: pinned, answer, topic: get(topic), tags: tags(get(labels)), exclusionGroup: get(group),
                 explanation: get(explanation), difficulty: levels[get(level).toLowerCase()],
                 evidence: answer >= 0 ? 'Clave CSV' : 'Clave no identificada' });
         });

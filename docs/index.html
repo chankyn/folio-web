@@ -242,6 +242,9 @@
 <button id="selectResults" type="button">Seleccionar resultados</button>
 <button id="clearSelection" type="button">Desmarcar todo</button>
 <output id="selectedCount" aria-live="polite"></output>
+<input id="bulkGroup" placeholder="Grupo de exclusión" aria-label="Grupo de exclusión">
+<button id="assignGroup" type="button">Asignar grupo</button>
+<button id="removeGroup" type="button">Quitar grupo</button>
 <input id="bulkTags" placeholder="Etiquetas separadas por comas" aria-label="Etiquetas">
 <button type="button" class="primary" id="applyTags">Añadir etiquetas</button>
 </div>
@@ -339,6 +342,7 @@
 <option selected value="Media">Media</option>
 <option value="Difícil">Difícil</option></select></label>
 </div>
+<label>Grupo de exclusión (opcional)<input id="qGroup" placeholder="Ej. Elasticidad 01"><small>El examen incluirá como máximo una pregunta de cada grupo.</small></label>
 <label>Etiquetas opcionales<input id="qTags" placeholder="Turismo, repaso, parcial 1"></label>
 <p class="pin-help">Anclar mantiene la letra de esa opción al mezclar las respuestas.</p>
 <div class="answerlabel">Respuestas <small>Marca la correcta</small>

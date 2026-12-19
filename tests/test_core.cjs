@@ -65,19 +65,46 @@ test('La numeración de páginas admite formatos arábigo, romano y alfabético'
   assert.equal(pages.formatPageNumber(4000, 'roman-upper'), '4000');
 });
 
-test('Las columnas del editor mantienen los dos márgenes entre páginas', () => {
+test('Las hojas verticales mantienen los márgenes de impresión y la separación', () => {
   for (const paper of ['a4', 'letter']) {
     for (const orientation of ['portrait', 'landscape']) {
       for (const margin of [1.5, 2.5, 3.5]) {
         const layout = pages.geometry({ paper, orientation, margin });
-        const { width, height, padding, innerWidth, innerHeight, gap, columnGap } = layout;
-        assert.ok(Math.abs(innerWidth + columnGap - width - gap) < 0.001);
+        const { width, height, padding, innerWidth, innerHeight, gap } = layout;
+        assert.ok(Math.abs(innerWidth + 2 * padding - width) < 0.001);
         assert.ok(Math.abs(innerHeight + 2 * padding - height) < 0.001);
-        for (const count of [1, 2, 3, 10, 100]) {
-          const measured = Math.round(count * innerWidth + (count - 1) * columnGap);
-          assert.equal(pages.pageCount(measured, layout), count);
-        }
+        assert.equal(gap, 25);
       }
     }
   }
+});
+
+test('Exclusión opcional y normalizada en examen aleatorio y CSV', () => {
+  const pool = [' IPC  anual ', 'ipc ANUAL', '', undefined].map((exclusionGroup, id) => ({
+    id, exclusionGroup, topic:'Tema', text:'Texto ' + id, difficulty:'Media',
+    options:[{id:1,text:'Sí'},{id:2,text:'No'}], correct:1
+  }));
+  assert.equal(exams.capacity(pool), 3);
+  assert.match(exams.plan(pool,4).error,/exclusión/);
+  for (let i=0;i<100;i++) {
+    const {selected} = exams.plan(pool,3);
+    assert.equal(selected.filter(q=>q.exclusionGroup).length,1);
+    assert.equal(selected.length,3);
+  }
+  const bank = require('../docs/import.js');
+  const data = bank.parseFile(bank.exportCSV(pool),'bank.csv');
+  assert.equal(data[1].exclusionGroup,'ipc ANUAL');
+  assert.equal(data[2].exclusionGroup,'');
+});
+
+test('Reasigna grupos compartidos entre cuotas y respeta porcentajes', () => {
+  const a = {id:1,topic:'A',exclusionGroup:'par'};
+  const b = {id:2,topic:'B',exclusionGroup:'Par'};
+  const c = {id:3,topic:'A'};
+  const pool = [a,b,c];
+  const quotas = [{label:'X',items:[a,c],n:1},{label:'Y',items:[b],n:1}];
+  const result = exams.exact(pool,quotas,()=>0.99);
+  assert.deepEqual(new Set(result.selected),new Set([b,c]));
+  assert.deepEqual(new Set(exams.plan(pool,2,'weighted',{A:50,B:50}).selected),new Set([b,c]));
+  assert.ok(exams.plan([a,b],2,'weighted',{A:50,B:50}).error);
 });

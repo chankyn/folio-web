@@ -23,6 +23,16 @@ const FolioExams = (() => {
     return options.map(option => pinned(option) ? option : mixed[next++]);
   }
 
+  function slot(q) {
+    const group = typeof q.exclusionGroup === 'string'
+      ? q.exclusionGroup.normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('es') : '';
+    return group ? 'group:' + group : 'id:' + q.id;
+  }
+
+  function capacity(items) {
+    return new Set(items.map(slot)).size;
+  }
+
   function plan(questions, count, distribution = 'random', weights = {}) {
     const n = Number(count);
     const pool = Array.isArray(questions) ? questions : [];
@@ -33,7 +43,11 @@ const FolioExams = (() => {
     if (n > pool.length) {
       return { error: `Hay ${pool.length} preguntas disponibles; necesitas ${n}.`, pool };
     }
-    if (distribution === 'random') return { pool, n, alloc: null };
+    const grouped = pool.some(q => q.exclusionGroup);
+    if (distribution === 'random') {
+      if (!grouped) return { pool, n, alloc: null };
+      return { ...exact(pool, [{ label: '', n, items: pool }]), alloc: null };
+    }
 
     const topics = [...new Set(pool.map(question => question.topic))]
       .sort((a, b) => a.localeCompare(b, 'es'));
@@ -70,6 +84,12 @@ const FolioExams = (() => {
         pool, alloc
       };
     }
+    if (grouped) {
+      const result = exact(pool, alloc.map(a => ({
+        label: a.topic, n: a.n, items: pool.filter(q => q.topic === a.topic)
+      })));
+      return { ...result, alloc };
+    }
     return { pool, n, alloc };
   }
 
@@ -80,7 +100,7 @@ const FolioExams = (() => {
     if (!groups.every(g => Number.isInteger(g.n) && g.n >= 0) || n < 1 || n > 500)
       return { pool, error: 'Indica entre 1 y 500 preguntas.' };
     const alloc = groups.filter(g => g.n).map(g => ({
-      topic: g.label, n: g.n, available: g.items.length
+      topic: g.label, n: g.n, available: capacity(g.items)
     }));
     const wanted = groups.filter(g => g.n).map(g => ({ ...g, items: shuffle(g.items, random) }));
     const owner = new Map();
@@ -88,9 +108,10 @@ const FolioExams = (() => {
       if (visited.has(group)) return false;
       visited.add(group);
       for (const q of group.items) {
-        const previous = owner.get(q.id);
+        const key = slot(q);
+        const previous = owner.get(key);
         if (!previous || assign(previous.group, visited)) {
-          owner.set(q.id, { q, group });
+          owner.set(key, { q, group });
           return true;
         }
       }
@@ -99,13 +120,15 @@ const FolioExams = (() => {
     for (const group of wanted) {
       for (let i = 0; i < group.n; i++) {
         if (!assign(group, new Set()))
-          return { pool, alloc, error: 'No hay suficientes preguntas distintas para este reparto.' };
+          return { pool, alloc, error: pool.some(q => q.exclusionGroup)
+            ? 'Reparto imposible. Solo se admite una pregunta por grupo de exclusión. Ajusta las cantidades o los filtros.'
+            : 'No hay suficientes preguntas distintas para este reparto.' };
       }
     }
     return { pool, alloc, n, selected: [...owner.values()].map(item => item.q) };
   }
 
-  return { shuffle, shuffleOptions, plan, exact };
+  return { shuffle, shuffleOptions, plan, exact, capacity };
 })();
 
 if (typeof module !== 'undefined') module.exports = FolioExams;

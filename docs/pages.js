@@ -1,6 +1,6 @@
 'use strict';
-// Read-only A4 paginated layout. Editing remains a continuous, contenteditable document;
-// this preview measures browser layout and splits long text paragraphs preserving inline markup.
+// One page layout for editing, preview and printing. Page wrappers and
+// numbering are transient and must never enter a saved Folio document.
 const FolioPages = (() => {
     const size = s => { let pair = s.paper === 'letter' ? [816, 1056] : [793.7, 1122.52]; return s.orientation === 'landscape' ? pair.reverse() : pair; };
     function formatPageNumber(value, format = 'arabic') {
@@ -38,13 +38,34 @@ const FolioPages = (() => {
         const padding = (Number(settings.margin) || 2.5) * 37.795;
         const gap = 25;
         return { width, height, padding, gap, innerWidth: width - 2 * padding,
-            innerHeight: height - 2 * padding, columnGap: gap + 2 * padding };
+            innerHeight: height - 2 * padding };
     }
-    function pageCount(scrollWidth, layout) {
-        // scrollWidth includes full overflow columns, rounded to CSS pixels.
-        return Math.max(1, 1 + Math.round((scrollWidth - layout.innerWidth) / (layout.width + layout.gap)));
+    function blocks(editor) {
+        return [...editor.childNodes].flatMap(node => {
+            if (!node.matches?.('article.folio-preview-page')) return [node];
+            return [...node.childNodes].flatMap(child =>
+                child.matches?.('.folio-page-body') ? [...child.childNodes] : [child]);
+        });
     }
-    function paginate(editor, settings, container) {
+    function flatten(editor) {
+        const copy = document.createElement('div');
+        for (const node of blocks(editor)) {
+            const clone = node.cloneNode(true);
+            const last = copy.lastElementChild;
+            if (clone.hasAttribute?.('data-continuation') && last?.tagName === clone.tagName) {
+                if (clone.tagName === 'TABLE') {
+                    const rows = last.tBodies[0] || last.createTBody();
+                    for (const row of [...clone.rows]) rows.append(row);
+                } else last.append(...clone.childNodes);
+            } else {
+                clone.removeAttribute?.('data-continuation');
+                if (clone.classList?.contains('exam-continuation')) clone.classList.remove('exam-continuation');
+                copy.append(clone);
+            }
+        }
+        return copy;
+    }
+    function paginate(editor, settings, container, editable = false) {
         container.replaceChildren();
         const { width: w, height: h, padding: pad, innerWidth: innerW, innerHeight: innerH } = geometry(settings);
         const baseStyle = getComputedStyle(editor), font = baseStyle.fontFamily, fs = baseStyle.fontSize, line = Number(settings.spacing) || 1.15;
@@ -53,27 +74,49 @@ const FolioPages = (() => {
         measure.style.cssText = `position:fixed;left:-99999px;top:0;visibility:hidden;width:${innerW}px;height:auto;box-sizing:border-box;font-family:${font};font-size:${fs};line-height:${line};`;
         document.body.append(measure);
         let page = null, content = null, pages = 0, remaining = innerH;
-        function newPage() { page = document.createElement('article'); page.className = 'folio-preview-page'; page.style.cssText = `width:${w}px;height:${h}px;padding:${pad}px;`; content = document.createElement('div'); content.className = 'folio-page-body'; content.style.cssText = `height:${innerH}px;font-family:${font};font-size:${fs};line-height:${line};`; page.append(content); container.append(page); pages++; if (settings.pageNumbers !== false) {
-            const footer = document.createElement('span');
-            footer.className = 'folio-page-number';
-            footer.textContent = formatPageNumber(pages, settings.pageNumberFormat);
-            page.append(footer);
-        } remaining = innerH; }
+        function newPage() {
+            page = document.createElement('article');
+            page.className = 'folio-preview-page';
+            page.style.cssText = `width:${w}px;height:${h}px;--paper-height:${h}px;padding:${pad}px;`;
+            content = document.createElement('div');
+            content.className = 'folio-page-body';
+            content.style.cssText = `height:${innerH}px;font-family:${font};font-size:${fs};line-height:${line};`;
+            page.append(content);
+            container.append(page);
+            pages++;
+            if (settings.pageNumbers !== false)
+                page.dataset.pageNumber = formatPageNumber(pages, settings.pageNumberFormat);
+            remaining = innerH;
+        }
         function height(node) { measure.replaceChildren(node.cloneNode(true)); const children = measure.firstChild; const computed = children && children.nodeType === 1 ? getComputedStyle(children) : null; const margin = computed ? (parseFloat(computed.marginTop) || 0) + (parseFloat(computed.marginBottom) || 0) : 0; return (children?.getBoundingClientRect().height || 0) + margin + 1; }
-        function add(el) { const cost = height(el); content.append(el); remaining = Math.max(0, remaining - cost); }
-        function slice(el, start, end) { const clone = el.cloneNode(false), range = document.createRange(), walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let off = 0, first = null, last = null, n; while (n = walker.nextNode()) {
+        function add(el, cost = height(el)) { content.append(el); remaining = Math.max(0, remaining - cost); }
+        function slice(el, start, end) { const clone = el.cloneNode(true), range = document.createRange(), walker = document.createTreeWalker(clone, NodeFilter.SHOW_TEXT); let off = 0, first = null, last = null, n; while (n = walker.nextNode()) {
             const len = n.nodeValue.length;
             if (!first && off + len > start)
                 first = { n, at: start - off };
-            if (off + len >= end) {
+            if (off + len > end || end === el.textContent.length && off + len === end) {
                 last = { n, at: end - off };
                 break;
             }
             off += len;
         } if (!first || !last)
-            return null; range.setStart(first.n, Math.max(0, first.at)); range.setEnd(last.n, Math.min(last.n.nodeValue.length, last.at)); clone.append(range.cloneContents()); return clone; }
+            return null;
+        // Trim the copy so that even a fragment inside one styled span
+        // retains all its ancestors. Keep the styles when saving.
+        if (end < el.textContent.length) {
+            range.selectNodeContents(clone);
+            range.setStart(last.n, last.at);
+            range.deleteContents();
+        }
+        if (start) {
+            range.selectNodeContents(clone);
+            range.setEnd(first.n, first.at);
+            range.deleteContents();
+        }
+        return clone;
+        }
         function splitText(el) { const t = el.textContent || ''; if (t.length < 2 || !el.querySelectorAll || t.length > 70000)
-            return false; let pos = 0, count = 0; while (pos < t.length && count++ < 200) {
+            return false; let pos = 0; while (pos < t.length) {
             if (remaining < 30)
                 newPage();
             let lo = pos + 1, hi = t.length, fit = pos;
@@ -88,13 +131,13 @@ const FolioPages = (() => {
                     hi = mid - 1;
             }
             if (fit <= pos) {
-                newPage();
                 if (remaining >= innerH - 2) {
                     const rest = slice(el, pos, t.length);
                     if (rest)
                         add(rest);
                     return true;
                 }
+                newPage();
                 continue;
             }
             if (fit < t.length) {
@@ -107,6 +150,7 @@ const FolioPages = (() => {
             const piece = slice(el, pos, fit);
             if (!piece)
                 break;
+            if (pos > 0) piece.setAttribute('data-continuation', '');
             add(piece);
             pos = fit;
             if (pos < t.length)
@@ -114,6 +158,7 @@ const FolioPages = (() => {
         } return pos >= t.length; }
         function place(el) {
             if (el.nodeType === 3) {
+                if (!el.textContent.trim()) return;
                 const p = document.createElement('p');
                 p.textContent = el.textContent;
                 el = p;
@@ -121,23 +166,44 @@ const FolioPages = (() => {
             if (el.nodeType !== 1)
                 return;
             if (el.getAttribute('data-pagebreak') === '1') {
-                if (content.childNodes.length)
-                    newPage();
+                if (editable) content.append(el);
+                newPage();
                 return;
             }
             const cost = height(el);
             if (cost <= remaining) {
-                add(el);
+                add(el, cost);
                 return;
             }
             if (cost <= innerH) {
                 newPage();
-                add(el);
+                add(el, cost);
                 return;
             }
-            if (['P', 'DIV', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4'].includes(el.tagName) && splitText(el))
+            if (el.matches('.exam-item') && el.children.length > 1) {
+                // Very long questions may continue on the next page, between
+                // options. Normal questions always move as a unit.
+                if (remaining < innerH) newPage();
+                let part = el.cloneNode(false);
+                for (const child of [...el.childNodes]) {
+                    part.append(child);
+                    if (height(part) > remaining && part.children.length > 1) {
+                        child.remove();
+                        add(part);
+                        newPage();
+                        part = el.cloneNode(false);
+                        part.classList.add('exam-continuation');
+                        part.setAttribute('data-continuation', '');
+                        part.append(child);
+                    }
+                }
+                add(part);
                 return;
-            if (el.tagName === 'TABLE' && el.rows.length) {
+            }
+            if (['P', 'DIV', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4'].includes(el.tagName) &&
+                !el.querySelector('img,table,.folio-equation') && splitText(el))
+                return;
+            if (el.tagName === 'TABLE' && el.rows.length && el.children.length === 1 && el.tBodies.length === 1) {
                 const table = el.cloneNode(false), tbody = document.createElement('tbody');
                 table.append(tbody);
                 for (const row of [...el.rows]) {
@@ -147,8 +213,9 @@ const FolioPages = (() => {
                         if (tbody.childNodes.length) {
                             add(table.cloneNode(true));
                             tbody.replaceChildren();
+                            table.setAttribute('data-continuation', '');
                         }
-                        newPage();
+                        if (remaining < innerH) newPage();
                         tbody.append(row.cloneNode(true));
                     }
                 }
@@ -156,20 +223,22 @@ const FolioPages = (() => {
                     add(table);
                 return;
             }
-            newPage();
+            if (remaining < innerH) newPage();
             add(el);
         }
         try {
             newPage();
-            for (const child of [...editor.childNodes])
+            const source = editor.querySelector(':scope > .folio-preview-page') ? flatten(editor) : editor;
+            for (const child of [...source.childNodes]) {
                 place(child.cloneNode(true));
+            }
             return pages;
         }
         finally {
             measure.remove();
         }
     }
-    return { paginate, formatPageNumber, geometry, pageCount };
+    return { paginate, formatPageNumber, geometry, flatten, blocks };
 })();
 if (typeof module !== 'undefined')
     module.exports = FolioPages;

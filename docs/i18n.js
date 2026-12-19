@@ -418,7 +418,7 @@ const FolioI18n = (() => {
   const nodeHistory = new WeakMap();
   const attributeHistory = new WeakMap();
   const attributes = ['placeholder', 'title', 'aria-label'];
-  const ignored = '#editor, #pagesContent, #pdfContent, .question-main h3, .qanswers, .docitem-name, .docitem-meta, .import-item .questiontext, .import-item .import-option, .import-question-text, .import-option-text, #topicFilter option:not(:first-child), #topicList option, [data-no-translate], [contenteditable], script, style, svg, pre, code';
+  const ignored = '#editor, #pagesContent, #printPages, #pdfContent, .question-main h3, .qanswers, .docitem-name, .docitem-meta, .import-item .questiontext, .import-item .import-option, .import-question-text, .import-option-text, #topicFilter option:not(:first-child), #topicList option, [data-no-translate], [contenteditable], script, style, svg, pre, code';
 
   function savedLanguage() {
     try {

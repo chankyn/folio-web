@@ -131,7 +131,9 @@
         const document = active();
         if (!document)
             return;
-        const html = byId('editor').innerHTML;
+        const editor = byId('editor');
+        const html = editor.querySelector(':scope > .folio-preview-page')
+            ? FolioPages.flatten(editor).innerHTML : editor.innerHTML;
         const title = byId('title').value.trim() || FolioI18n.t('Documento sin título');
         if (document.html === html && document.title === title)
             return;
@@ -279,76 +281,123 @@
         }
         byId('pageIndicator').textContent = t(`Vista continua · ${settings.paper === 'letter' ? 'Carta' : 'A4'}`);
     }
+    const editRoot = byId('editor');
+    let composing = false;
+    const flowObserver = new MutationObserver(schedulePageViewUpdate);
+    function observeFlow() {
+        flowObserver.observe(editRoot, { childList: true, subtree: true, attributes: true,
+            attributeFilter: ['style', 'class', 'src'] });
+    }
     function resetPageViewStyles() {
-        const sheet = byId('paperSheet'), editor = byId('editor');
-        sheet.classList.remove('paged-mode');
+        byId('paperSheet').classList.remove('paged-mode');
         byId('canvas').classList.remove('paged-mode');
-        sheet.style.height = '';
-        byId('pageSurfaces').replaceChildren();
-        for (const property of ['position', 'top', 'left', 'width', 'height', 'min-height', 'padding', 'margin', 'box-sizing', 'overflow', 'z-index', 'column-count', 'column-width', 'column-gap', 'column-fill'])
-            editor.style.removeProperty(property);
+        editRoot.classList.remove('pages-content');
     }
     function updatePageView() {
+        clearTimeout(pageViewTimer);
+        if (currentView !== 'editor' || composing) return;
         const settings = active().settings;
-        if (pageViewMode !== 'pages') {
-            updatePageIndicator();
-            return;
-        }
-        const sheet = byId('paperSheet'), editor = byId('editor'), surfaces = byId('pageSurfaces');
-        if (currentView !== 'editor' || !sheet.getClientRects().length) return;
-        const layout = FolioPages.geometry(settings);
-        const { width, height, padding, innerWidth, innerHeight, gap, columnGap } = layout;
-        sheet.classList.add('paged-mode');
-        byId('canvas').classList.add('paged-mode');
-        // One fixed writing area. The browser creates overflow columns for
-        // subsequent pages, including explicit breaks and unbreakable blocks.
-        Object.assign(editor.style, {
-            position: 'absolute', top: padding + 'px', left: padding + 'px',
-            width: innerWidth + 'px', height: innerHeight + 'px', minHeight: '0',
-            padding: '0', margin: '0', boxSizing: 'content-box', overflow: 'visible',
-            columnCount: '1', columnWidth: 'auto', columnGap: columnGap + 'px', columnFill: 'auto'
-        });
-        const count = FolioPages.pageCount(editor.scrollWidth, layout);
-        sheet.style.width = (count * width + (count - 1) * gap) + 'px';
-        sheet.style.height = height + 'px';
-        sheet.style.minHeight = height + 'px';
-        sheet.style.padding = '0';
-        sheet.style.setProperty('--page-gap', gap + 'px');
-        if (surfaces.childElementCount === count) {
-            updatePageIndicator(count);
-            return;
-        }
-        surfaces.replaceChildren();
-        surfaces.style.gap = gap + 'px';
-        for (let index = 1; index <= count; index++) {
-            const page = document.createElement('div');
-            page.className = 'page-surface';
-            page.style.width = width + 'px';
-            page.style.height = height + 'px';
-            if (settings.pageNumbers !== false) {
-                const number = document.createElement('span');
-                number.className = 'folio-page-number';
-                number.textContent = FolioPages.formatPageNumber(index, settings.pageNumberFormat);
-                page.append(number);
+        const sheet = byId('paperSheet');
+        const paged = pageViewMode === 'pages';
+        const laidOut = editRoot.querySelector(':scope > .folio-preview-page');
+        if (!paged && !laidOut) return updatePageIndicator();
+        flowObserver.disconnect();
+        try {
+            const draft = document.createElement('div');
+            let count = 1;
+            if (paged) {
+                sheet.classList.add('paged-mode');
+                byId('canvas').classList.add('paged-mode');
+                sheet.style.padding = '0';
+                editRoot.classList.add('pages-content');
+                editRoot.style.gap = FolioPages.geometry(settings).gap + 'px';
+                count = FolioPages.paginate(editRoot, settings, draft, true);
+            } else {
+                draft.append(...FolioPages.flatten(editRoot).childNodes);
+                editRoot.style.gap = '';
             }
-            surfaces.append(page);
+            // Reuse live blocks and their text nodes. In the common case of
+            // typing within a page there are no DOM changes at all.
+            if (editRoot.innerHTML !== draft.innerHTML) {
+                const live = FolioPages.blocks(editRoot), planned = FolioPages.blocks(draft);
+                const sel = window.getSelection();
+                const range = sel?.rangeCount && editRoot.contains(sel.anchorNode) &&
+                    editRoot.contains(sel.focusNode) ? sel.getRangeAt(0) : selection;
+                const mark = rememberRange(editRoot, range);
+                if (live.length === planned.length) {
+                    live.forEach((node, i) => {
+                        if (node.isEqualNode(planned[i])) planned[i].replaceWith(node);
+                    });
+                }
+                editRoot.replaceChildren(...draft.childNodes);
+                if (mark) {
+                    selection = recoverRange(editRoot, mark);
+                    if (document.activeElement === editRoot && selection) {
+                        sel.removeAllRanges();
+                        sel.addRange(selection);
+                    }
+                }
+            }
+            updatePageIndicator(count);
+        } catch (error) {
+            toast('No se pudo actualizar la vista paginada: ' + error.message);
+        } finally { observeFlow(); }
+    }
+    function rememberRange(root, range) {
+        if (!range || !root.contains(range.commonAncestorContainer)) return null;
+        function point(node, offset) {
+            const before = document.createRange();
+            before.selectNodeContents(root);
+            before.setEnd(node, offset);
+            return { node, offset, length: before.toString().length };
         }
-        updatePageIndicator(count);
+        return [point(range.startContainer, range.startOffset), point(range.endContainer, range.endOffset)];
+    }
+    function recoverRange(root, points) {
+        const range = document.createRange();
+        for (const [i, point] of points.entries()) {
+            const set = i ? 'setEnd' : 'setStart';
+            const { node, offset } = point;
+            if (node !== root && root.contains(node)) {
+                range[set](node, offset);
+                continue;
+            }
+            let remaining = point.length;
+            const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+            let text;
+            while ((text = walk.nextNode()) && remaining > text.length) remaining -= text.length;
+            if (text) range[set](text, remaining);
+            else {
+                const end = root.querySelector(':scope > article:last-child > .folio-page-body') || root;
+                range[set](end, end.childNodes.length);
+            }
+        }
+        return range;
     }
     function schedulePageViewUpdate() {
-        if (pageViewMode !== 'pages')
-            return;
+        if (pageViewMode !== 'pages' || composing) return;
         clearTimeout(pageViewTimer);
-        pageViewTimer = setTimeout(updatePageView, 80);
+        pageViewTimer = setTimeout(updatePageView, 100);
     }
-    window.addEventListener('resize', schedulePageViewUpdate);
-    byId('editor').addEventListener('load', schedulePageViewUpdate, true);
+    editRoot.addEventListener('compositionstart', () => { composing = true; });
+    editRoot.addEventListener('compositionend', () => { composing = false; schedulePageViewUpdate(); });
+    editRoot.addEventListener('load', event => {
+        if (event.target.tagName === 'IMG') schedulePageViewUpdate();
+    }, true);
     document.fonts?.addEventListener('loadingdone', schedulePageViewUpdate);
-    new MutationObserver(records => {
-        if (records.some(r => r.type === 'childList' || r.target !== byId('editor'))) schedulePageViewUpdate();
-    }).observe(byId('editor'), {
-        childList: true, subtree: true, attributes: true, attributeFilter: ['style','class','src']
-    });
+    window.addEventListener('resize', schedulePageViewUpdate);
+    observeFlow();
+
+    function copyPages(container) {
+        if (pageViewMode !== 'pages')
+            return FolioPages.paginate(editRoot, active().settings, container);
+        updatePageView();
+        const pages = [...editRoot.querySelectorAll(':scope > .folio-preview-page')];
+        if (!pages.length) return FolioPages.paginate(editRoot, active().settings, container);
+        container.replaceChildren(...pages.map(page => page.cloneNode(true)));
+        container.querySelectorAll('[data-pagebreak]').forEach(marker => marker.remove());
+        return pages.length;
+    }
     function applySettings() {
         const s = active().settings = { ...defaults, ...active().settings };
         if (!pageNumberFormats.has(s.pageNumberFormat))
@@ -472,7 +521,7 @@
         }
         else {
             let r = document.createRange();
-            r.selectNodeContents(ed);
+            r.selectNodeContents(ed.querySelector(':scope > article:last-child > .folio-page-body') || ed);
             r.collapse(false);
             s.removeAllRanges();
             s.addRange(r);
@@ -692,11 +741,12 @@
             insert(FolioMath.html(tex) + '&nbsp;');
         editingEquation = null;
     };
-    // Read-only pagination avoids disruptive DOM rewrites and preserves undo/caret while typing.
+    // The preview and print dialog reuse the exact same page boundaries.
     byId('pagePreview').onclick = () => {
         saveEditor();
         try {
-            const n = FolioPages.paginate(byId('editor'), active().settings, byId('pagesContent'));
+            const n = copyPages(byId('pagesContent'));
+            byId('pagesContent').parentElement.scrollTop = 0;
             byId('pagesSummary').textContent = n + ' ' + (n === 1 ? 'página' : 'páginas') + ' · ' + (active().settings.paper === 'letter' ? 'Carta' : 'A4') + ' · ' + (active().settings.orientation === 'landscape' ? 'horizontal' : 'vertical');
             byId('pageIndicator').textContent = n + ' ' + (n === 1 ? 'página' : 'páginas') + ' en vista paginada';
             byId('pagesDialog').showModal();
@@ -705,7 +755,7 @@
             toast('No se pudo crear la vista paginada: ' + err.message);
         }
     };
-    byId('pagesPrint').onclick = () => { byId('pagesDialog').close(); printDocument(); };
+    byId('pagesPrint').onclick = () => { byId('pagesDialog').close(); printDocument(byId('pagesContent')); };
     byId('editor').addEventListener('paste', ev => { ev.preventDefault(); const h = ev.clipboardData.getData('text/html'); const t = ev.clipboardData.getData('text/plain'); insert(h || escapeHTML(t).replace(/\n/g, '<br>')); });
     byId('editor').addEventListener('drop', ev => { ev.preventDefault(); });
     byId('addTable').onclick = () => {
@@ -728,7 +778,48 @@
         reader.onload = () => insert(`<p><img src="${reader.result}" alt="Imagen" width="500"></p><p><br></p>`);
         reader.readAsDataURL(f);
     };
-    byId('pageBreak').onclick = () => insert('<div data-pagebreak="1" class="pagebreak" contenteditable="false"><br></div><p><br></p>');
+    byId('pageBreak').onclick = () => {
+        restore();
+        const range = window.getSelection().getRangeAt(0).cloneRange();
+        range.collapse(true);
+        const start = range.startContainer;
+        const el = start.nodeType === 1 ? start : start.parentElement;
+        const root = el.closest('.folio-page-body') || editRoot;
+        const marker = document.createElement('div');
+        marker.className = 'pagebreak';
+        marker.dataset.pagebreak = '1';
+        marker.contentEditable = 'false';
+        marker.append(document.createElement('br'));
+        let block = start;
+        while (block !== root && block.parentNode !== root) block = block.parentNode;
+        if (block === root || block.nodeType === 3) range.insertNode(marker);
+        else if (block.matches('p, h1, h2, h3, h4') && !block.querySelector('.folio-equation')) {
+            range.setEnd(block, block.childNodes.length);
+            const tail = block.cloneNode(false);
+            tail.append(range.extractContents());
+            block.after(marker);
+            if (tail.hasChildNodes()) marker.after(tail);
+            if (!block.hasChildNodes()) block.remove();
+        } else {
+            // Keep each exam question together, even with the caret in an answer.
+            const before = document.createRange();
+            before.selectNodeContents(block);
+            before.setEnd(start, range.startOffset);
+            if (before.toString().length) block.after(marker);
+            else block.before(marker);
+        }
+        if (!marker.nextSibling) {
+            const paragraph = document.createElement('p');
+            paragraph.append(document.createElement('br'));
+            marker.after(paragraph);
+        }
+        selection = document.createRange();
+        selection.selectNodeContents(marker.nextSibling);
+        selection.collapse(true);
+        restore();
+        editRoot.dispatchEvent(new Event('input', { bubbles: true }));
+        updatePageView();
+    };
     byId('rule').onclick = () => insert('<hr><p><br></p>');
     function setZoom(delta) { zoom = Math.max(50, Math.min(150, zoom + delta)); byId('paperSheet').style.zoom = zoom / 100; document.querySelector('.ruler').style.zoom = zoom / 100; byId('zoomLevel').textContent = zoom + '%'; schedulePageViewUpdate(); }
     byId('zoomOut').onclick = () => setZoom(-10);
@@ -751,33 +842,42 @@
         : 'Folio Web ' + FOLIO_RELEASE + ' guarda tus documentos y preguntas en este navegador mediante IndexedDB. Exporta copias de seguridad regularmente. No existe sincronización automática entre equipos.');
     function download(blob, name) { const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000); }
     function fileName(s) { return String(s).replace(/[\\/:*?"<>|]/g, '-').trim() || 'documento'; }
-    function printDocument() {
+    function clearPrintLayout() {
+        document.body.classList.remove('printing-pages');
+        byId('printPages')?.remove();
+        byId('printLayout')?.remove();
+    }
+    function preparePrint(preview) {
+        if (byId('printPages')) return;
         saveEditor();
-        const s = active().settings, style = document.createElement('style'), printPages = document.createElement('div');
-        style.id = 'printLayout';
-        document.getElementById('printLayout')?.remove();
+        const s = active().settings;
+        const printPages = document.createElement('div');
         printPages.id = 'printPages';
         printPages.className = 'pages-content';
+        if (preview === byId('pagesContent'))
+            printPages.replaceChildren(...[...preview.children].map(page => page.cloneNode(true)));
+        else copyPages(printPages);
+        const style = document.createElement('style');
+        style.id = 'printLayout';
+        style.textContent = '@page {size: ' + (s.paper === 'letter' ? 'letter' : 'A4') + ' ' +
+            (s.orientation === 'landscape' ? 'landscape' : 'portrait') + '; margin: 0;}';
+        document.head.append(style);
         document.body.append(printPages);
-        const cleanup = () => {
-            document.body.classList.remove('printing-pages');
-            printPages.remove();
-            style.remove();
-        };
+        document.body.classList.add('printing-pages');
+    }
+    function printDocument(preview) {
         try {
-            FolioPages.paginate(byId('editor'), s, printPages);
-            style.textContent = '@page {size: ' + (s.paper === 'letter' ? 'letter' : 'A4') + ' ' + (s.orientation === 'landscape' ? 'landscape' : 'portrait') + '; margin: 0;}';
-            document.head.append(style);
-            document.body.classList.add('printing-pages');
-            window.addEventListener('afterprint', cleanup, { once: true });
+            preparePrint(preview);
             window.print();
-        }
-        catch (err) {
-            window.removeEventListener('afterprint', cleanup);
-            cleanup();
+        } catch (err) {
+            clearPrintLayout();
             toast('No se pudo preparar la impresión: ' + err.message);
         }
     }
+    window.addEventListener('beforeprint', () => {
+        if (currentView === 'editor') preparePrint(byId('pagesDialog').open ? byId('pagesContent') : null);
+    });
+    window.addEventListener('afterprint', clearPrintLayout);
     byId('printDoc').onclick = printDocument;
     byId('download').onclick = printDocument;
     byId('preview').onclick = () => byId('pagePreview').click();
@@ -806,7 +906,7 @@
     function searchable(q) {
         let x = bankSearchCache.get(q);
         if (x === undefined) {
-            x = [q.displayId, q.id, q.text, q.topic, ...FolioImport.tags(q.tags), ...q.options.map(a => a.text)].join(' ').toLocaleLowerCase('es');
+            x = [q.displayId, q.id, q.text, q.topic, q.exclusionGroup, ...FolioImport.tags(q.tags), ...q.options.map(a => a.text)].join(' ').toLocaleLowerCase('es');
             bankSearchCache.set(q, x);
         }
         return x;
@@ -834,8 +934,22 @@
     function updateSelection() {
         byId('selectedCount').textContent = t('Seleccionadas') + ' · ' + selectedQuestions.size;
         byId('clearSelection').disabled = !selectedQuestions.size;
+        byId('assignGroup').disabled = !selectedQuestions.size || !byId('bulkGroup').value.trim();
+        byId('removeGroup').disabled = !selectedQuestions.size;
         byId('applyTags').disabled = !selectedQuestions.size || !FolioImport.tags(byId('bulkTags').value).length;
     }
+    byId('bulkGroup').oninput = updateSelection;
+    function setGroup(value) {
+        if (!selectedQuestions.size) return;
+        state.bank = state.bank.map(q => selectedQuestions.has(q.id) ? { ...q, exclusionGroup: value } : q);
+        markBankDirty();
+        persist();
+        selectedQuestions.clear();
+        byId('bulkGroup').value = '';
+        renderBank();
+    }
+    byId('assignGroup').onclick = () => setGroup(byId('bulkGroup').value.trim());
+    byId('removeGroup').onclick = () => setGroup('');
     byId('bulkTags').oninput = updateSelection;
     byId('clearSelection').onclick = () => {
         selectedQuestions.clear();
@@ -884,7 +998,7 @@
         for (const q of filtered.slice(bankPage * pageSize, (bankPage + 1) * pageSize)) {
             const row = document.createElement('div');
             row.className = 'question';
-            row.innerHTML = `<div class="question-main"><h3>${escapeHTML(q.text)}</h3><small class="question-id">ID: <code data-no-translate>${escapeHTML(q.displayId)}</code></small><div class="chips"><span class="chip" data-no-translate>${escapeHTML(q.topic)}</span><span class="chip">${escapeHTML(q.difficulty)}</span>${FolioImport.tags(q.tags).map(tag => `<span class="chip" data-no-translate>#${escapeHTML(tag)}</span>`).join('')}<span class="chip correct">${q.options.length} respuestas</span></div><div class="qanswers">${q.options.map((a, i) => `<div class="${a.id === q.correct ? 'correcttext' : ''}">${String.fromCharCode(97 + i)}. ${escapeHTML(a.text)}${a.pinned === true ? ' · ' + escapeHTML(t('Anclada')) : ''}${a.id === q.correct ? ' ✓' : ''}</div>`).join('')}</div></div><div class="qactions"><button title="Editar pregunta">Editar</button><button title="Eliminar pregunta" class="danger">Eliminar</button><button class="add-question outline" title="${escapeHTML(t('＋ Añadir al documento'))}">${escapeHTML(t('＋ Añadir al documento'))}</button><button class="add-question-shuffled outline" title="${escapeHTML(t('＋ Añadir con respuestas mezcladas'))}">${escapeHTML(t('＋ Añadir con respuestas mezcladas'))}</button></div>`;
+            row.innerHTML = `<div class="question-main"><h3>${escapeHTML(q.text)}</h3><small class="question-id">ID: <code data-no-translate>${escapeHTML(q.displayId)}</code></small><div class="chips"><span class="chip" data-no-translate>${escapeHTML(q.topic)}</span><span class="chip">${escapeHTML(q.difficulty)}</span>${q.exclusionGroup ? `<span class="chip" data-no-translate>Exclusión · ${escapeHTML(q.exclusionGroup)}</span>` : ''}${FolioImport.tags(q.tags).map(tag => `<span class="chip" data-no-translate>#${escapeHTML(tag)}</span>`).join('')}<span class="chip correct">${q.options.length} respuestas</span></div><div class="qanswers">${q.options.map((a, i) => `<div class="${a.id === q.correct ? 'correcttext' : ''}">${String.fromCharCode(97 + i)}. ${escapeHTML(a.text)}${a.pinned === true ? ' · ' + escapeHTML(t('Anclada')) : ''}${a.id === q.correct ? ' ✓' : ''}</div>`).join('')}</div></div><div class="qactions"><button title="Editar pregunta">Editar</button><button title="Eliminar pregunta" class="danger">Eliminar</button><button class="add-question outline" title="${escapeHTML(t('＋ Añadir al documento'))}">${escapeHTML(t('＋ Añadir al documento'))}</button><button class="add-question-shuffled outline" title="${escapeHTML(t('＋ Añadir con respuestas mezcladas'))}">${escapeHTML(t('＋ Añadir con respuestas mezcladas'))}</button></div>`;
             const check = document.createElement('input');
             check.type = 'checkbox';
             check.checked = selectedQuestions.has(q.id);
@@ -968,6 +1082,7 @@
         questionId = question?.id || null;
         byId('questionHeading').textContent = question ? 'Editar pregunta' : 'Nueva pregunta';
         byId('qText').value = question?.text || '';
+        byId('qGroup').value = question?.exclusionGroup || '';
         byId('qTags').value = FolioImport.tags(question?.tags).join(', ');
         byId('qTopic').value = question?.topic || '';
         byId('qDifficulty').value = question?.difficulty || 'Media';
@@ -993,7 +1108,7 @@
         ev.preventDefault();
         const rows = [...byId('qOptions').children], options = rows.map(r => ({ id: createId(), text: r.querySelector('input[type=text]').value.trim(), pinned: r.querySelector('.pin-option input').checked })), idx = rows.findIndex(r => r.querySelector('input[type=radio]').checked);
         const existingQuestion = questionId && state.bank.find(question => question.id === questionId);
-        const q = { id: questionId || createId(), displayId: existingQuestion?.displayId, text: byId('qText').value.trim(), topic: byId('qTopic').value.trim(), tags: FolioImport.tags(byId('qTags').value), difficulty: byId('qDifficulty').value, options, correct: options[idx]?.id, explanation: byId('qExplanation').value.trim() };
+        const q = { id: questionId || createId(), displayId: existingQuestion?.displayId, text: byId('qText').value.trim(), topic: byId('qTopic').value.trim(), exclusionGroup: byId('qGroup').value.trim(), tags: FolioImport.tags(byId('qTags').value), difficulty: byId('qDifficulty').value, options, correct: options[idx]?.id, explanation: byId('qExplanation').value.trim() };
         if (!q.text || !q.topic || !q.correct || options.some(o => !o.text)) {
             toast('Completa todos los campos y marca una respuesta correcta.');
             return;
@@ -1094,9 +1209,10 @@
             const range = selection.cloneRange();
             range.collapse(true);
             let line = range.startContainer;
-            while (line !== editor && line.parentNode !== editor)
+            const parent = (line.nodeType === 1 ? line : line.parentElement).closest('.folio-page-body') || editor;
+            while (line !== parent && line.parentNode !== parent)
                 line = line.parentNode;
-            if (line === editor || line.nodeType === 3)
+            if (line === parent || line.nodeType === 3)
                 range.insertNode(block);
             else if (line.matches('p, div:not(.exam-item):not(.pagebreak)') && !line.querySelector('.exam-item, table, ul, ol')) {
                 range.setEnd(line, line.childNodes.length);
@@ -1111,7 +1227,7 @@
             } else
                 line.after(block);
         } else
-            editor.append(block);
+            (editor.querySelector(':scope > article:last-child > .folio-page-body') || editor).append(block);
         selection = document.createRange();
         selection.setStartAfter(block);
         selection.collapse(true);
@@ -1333,7 +1449,7 @@
     }
     byId('shuffleDocumentQuestions').onclick = shuffleDocumentQuestions;
     function questionFormatDraft() {
-        const body = byId('editor').cloneNode(true);
+        const body = FolioPages.flatten(byId('editor'));
         // Repair flattened bank insertions and migrate old two-paragraph
         // questions independently. Never consume a neighbouring question.
         let skipped = 0;
@@ -1680,7 +1796,7 @@
     }
     function updateExam() {
         const p = planExam();
-        byId('examAvailability').textContent = `${p.pool.length} preguntas disponibles con los filtros actuales.`;
+        byId('examAvailability').textContent = `${p.pool.length} preguntas disponibles con los filtros actuales. Máximo por exclusión: ${FolioExams.capacity(p.pool)}.`;
         byId('examDetails').innerHTML = p.alloc ? p.alloc.map(x => `<div class="summaryline"><span>${escapeHTML(x.topic)}</span><b>${x.n} / ${x.available}</b></div>`).join('') : '';
         if (p.error)
             byId('examDetails').insertAdjacentHTML('beforeend', `<p class="error" style="color:#b33f3f">${escapeHTML(t(p.error))}</p>`);
@@ -1883,7 +1999,7 @@
         }
     });
     function validQuestion(q) { return q && typeof q.text === 'string' && q.text.trim() && typeof q.topic === 'string' && q.topic.trim() && ['Fácil', 'Media', 'Difícil'].includes(q.difficulty) && Array.isArray(q.options) && q.options.length >= 2 && q.options.length <= 10 && q.options.every(o => o && typeof o.id === 'string' && typeof o.text === 'string' && o.text.trim()) && new Set(q.options.map(o => o.id)).size === q.options.length && q.options.some(o => o.id === q.correct); }
-    function normalizeQuestion(q) { return { id: createId(), displayId: Number.isSafeInteger(q.displayId) && q.displayId > 0 ? q.displayId : undefined, text: q.text, topic: q.topic, tags: FolioImport.tags(q.tags), difficulty: q.difficulty, options: q.options.map(o => ({ id: o.id, text: o.text, pinned: o.pinned === true })), correct: q.correct, explanation: typeof q.explanation === 'string' ? q.explanation : '' }; }
+    function normalizeQuestion(q) { return { id: createId(), displayId: Number.isSafeInteger(q.displayId) && q.displayId > 0 ? q.displayId : undefined, text: q.text, topic: q.topic, exclusionGroup: typeof q.exclusionGroup === 'string' ? q.exclusionGroup.trim() : '', tags: FolioImport.tags(q.tags), difficulty: q.difficulty, options: q.options.map(o => ({ id: o.id, text: o.text, pinned: o.pinned === true })), correct: q.correct, explanation: typeof q.explanation === 'string' ? q.explanation : '' }; }
     function jsonDownload(data, name) { download(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), name); }
     byId('exportCSV').onclick = () => download(
         new Blob([FolioImport.exportCSV(state.bank)], { type: 'text/csv;charset=utf-8' }), 'folio-banco.csv');
@@ -1950,7 +2066,13 @@
             tagsInput.value = FolioImport.tags(q.tags).join(', ');
             tagsInput.oninput = () => { q.tags = FolioImport.tags(tagsInput.value); };
             tagsLabel.append(tagsInput);
-            metadata.append(topicLabel, difficultyLabel, tagsLabel);
+            const groupLabel = document.createElement('label');
+            groupLabel.textContent = t('Grupo de exclusión');
+            const groupInput = document.createElement('input');
+            groupInput.value = q.exclusionGroup || '';
+            groupInput.oninput = () => { q.exclusionGroup = groupInput.value.trim(); };
+            groupLabel.append(groupInput);
+            metadata.append(topicLabel, difficultyLabel, tagsLabel, groupLabel);
             row.append(metadata);
             for (const [j, o] of q.options.entries()) {
                 const label = document.createElement('label'), radio = document.createElement('input');
@@ -2015,7 +2137,7 @@
                 continue;
             }
             const options = q.options.map((text, index) => ({ id: createId(), text, pinned: q.pins?.[index] === true }));
-            state.bank.push({ id: createId(), displayId: takeQuestionDisplayId(), text: q.text, topic: q.topic.trim(), tags: FolioImport.tags(q.tags), difficulty: q.difficulty, options, correct: options[q.answer].id, explanation: q.explanation || '' });
+            state.bank.push({ id: createId(), displayId: takeQuestionDisplayId(), text: q.text, topic: q.topic.trim(), exclusionGroup: typeof q.exclusionGroup === 'string' ? q.exclusionGroup.trim() : '', tags: FolioImport.tags(q.tags), difficulty: q.difficulty, options, correct: options[q.answer].id, explanation: q.explanation || '' });
             existing.add(q.text.trim().toLowerCase());
             n++;
         }
@@ -2042,7 +2164,7 @@
                 const data = JSON.parse(await f.text()), qs = Array.isArray(data) ? data : data.questions;
                 if (!Array.isArray(qs) || !qs.every(validQuestion))
                     throw Error('Formato JSON de Folio no válido.');
-                items = qs.map(q => ({ text: q.text, options: q.options.map(o => o.text), pins: q.options.map(o => o.pinned === true), answer: q.options.findIndex(o => o.id === q.correct), topic: q.topic, tags: FolioImport.tags(q.tags), difficulty: q.difficulty, explanation: q.explanation, evidence: 'Respuesta del archivo JSON' }));
+                items = qs.map(q => ({ text: q.text, options: q.options.map(o => o.text), pins: q.options.map(o => o.pinned === true), answer: q.options.findIndex(o => o.id === q.correct), topic: q.topic, exclusionGroup: typeof q.exclusionGroup === 'string' ? q.exclusionGroup.trim() : '', tags: FolioImport.tags(q.tags), difficulty: q.difficulty, explanation: q.explanation, evidence: 'Respuesta del archivo JSON' }));
             }
             else if (/\.(html?|txt|csv)$/i.test(f.name)) {
                 items = FolioImport.parseFile(await f.text(), f.name);
