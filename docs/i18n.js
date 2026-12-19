@@ -7,6 +7,12 @@
 const FolioI18n = (() => {
   const preferenceKey = 'folio.interface.language';
   const english = {
+    'Del documento': 'Document default',
+    'Interlineado de opciones': 'Answer line spacing',
+    'Entre opciones (pt)': 'Between answers (pt)',
+    'Desplazamiento (mm)': 'Horizontal offset (mm)',
+    'Tamaño de preguntas (pt)': 'Question size (pt)',
+    'Valores negativos hacia la izquierda y positivos hacia la derecha. Cero conserva la posición original.': 'Negative moves left, positive moves right. Zero keeps the original position.',
     'Nueva versión disponible': 'New version available',
     'Más tarde': 'Later',
     'Actualizar ahora': 'Update now',

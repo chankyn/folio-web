@@ -33,10 +33,21 @@ const FolioPages = (() => {
         }
         return String(n);
     }
+    function geometry(settings) {
+        const [width, height] = size(settings);
+        const padding = (Number(settings.margin) || 2.5) * 37.795;
+        const gap = 25;
+        return { width, height, padding, gap, innerWidth: width - 2 * padding,
+            innerHeight: height - 2 * padding, columnGap: gap + 2 * padding };
+    }
+    function pageCount(scrollWidth, layout) {
+        // scrollWidth includes full overflow columns, rounded to CSS pixels.
+        return Math.max(1, 1 + Math.round((scrollWidth - layout.innerWidth) / (layout.width + layout.gap)));
+    }
     function paginate(editor, settings, container) {
         container.replaceChildren();
-        const [w, h] = size(settings), pad = (Number(settings.margin) || 2.5) * 37.795, innerW = w - pad * 2, innerH = h - pad * 2;
-        const baseStyle = getComputedStyle(editor), font = baseStyle.fontFamily, fs = baseStyle.fontSize, line = baseStyle.lineHeight;
+        const { width: w, height: h, padding: pad, innerWidth: innerW, innerHeight: innerH } = geometry(settings);
+        const baseStyle = getComputedStyle(editor), font = baseStyle.fontFamily, fs = baseStyle.fontSize, line = Number(settings.spacing) || 1.15;
         const measure = document.createElement('div');
         measure.className = 'folio-page-body page-measure';
         measure.style.cssText = `position:fixed;left:-99999px;top:0;visibility:hidden;width:${innerW}px;height:auto;box-sizing:border-box;font-family:${font};font-size:${fs};line-height:${line};`;
@@ -158,7 +169,7 @@ const FolioPages = (() => {
             measure.remove();
         }
     }
-    return { paginate, formatPageNumber };
+    return { paginate, formatPageNumber, geometry, pageCount };
 })();
 if (typeof module !== 'undefined')
     module.exports = FolioPages;

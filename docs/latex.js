@@ -128,7 +128,7 @@ const FolioLatex = (() => {
             if (fam)
                 x = '{\\' + (/courier|mono|consolas|lucida console/.test(fam) ? 'ttfamily' : /arial|sans|calibri|aptos|verdana|segoe|tahoma|trebuchet|century gothic|comic sans/.test(fam) ? 'sffamily' : 'rmfamily') + ' ' + x + '}';
             const sz = (s.fontSize || '').match(/^(\d+(?:\.\d+)?)(pt|px)$/);
-            let pts = sz ? clamp(+sz[1] * (sz[2] === 'px' ? .75 : 1), 11, 7, 48) : /^\d+$/.test(a('size')) ? [8, 10, 12, 14, 18, 24, 36][clamp(+a('size'), 3, 1, 7) - 1] : null;
+            let pts = sz ? clamp(+sz[1] * (sz[2] === 'px' ? .75 : 1), 11, 6, 48) : /^\d+$/.test(a('size')) ? [8, 10, 12, 14, 18, 24, 36][clamp(+a('size'), 3, 1, 7) - 1] : null;
             if (pts)
                 x = '{\\fontsize{' + pts + '}{' + (pts * 1.25).toFixed(1) + '}\\selectfont ' + x + '}';
             if (/^h[1-4]$/.test(t))
@@ -148,7 +148,7 @@ const FolioLatex = (() => {
             }
             return x;
         }
-        let body = Array.from(doc.body.childNodes).map(n => render(n)).join(''), size = clamp(settings.size, 11, 9, 18), margin = clamp(settings.margin, 2.5, 1, 4), spacing = clamp(settings.spacing, 1.15, 1, 2);
+        let body = Array.from(doc.body.childNodes).map(n => render(n)).join(''), size = clamp(settings.size, 11, 6, 18), margin = clamp(settings.margin, 2.5, 1, 4), spacing = clamp(settings.spacing, 1.15, 1, 2);
         let paper = settings.paper === 'letter' ? 'letterpaper' : 'a4paper', orient = settings.orientation === 'landscape' ? ',landscape' : '';
         let pageNumberStyle = ({ 'roman-upper': 'Roman', 'roman-lower': 'roman', 'alpha-upper': 'Alph', 'alpha-lower': 'alph' })[settings.pageNumberFormat] || 'arabic';
         let source = String.raw `\documentclass{article}

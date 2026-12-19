@@ -41,7 +41,7 @@
     if (!openTabs.includes(state.active))
         openTabs.push(state.active);
     state.openTabs = openTabs;
-    let selection = null, currentView = 'editor', zoom = 100, questionId = null, pageViewMode = 'continuous', pageViewTimer;
+    let selection = null, currentView = 'editor', zoom = 100, questionId = null, pageViewMode = 'pages', pageViewTimer;
     let toastTimer, saveTimer, weights = {};
     function active() { return state.docs.find(x => x.id === state.active) || state.docs[0]; }
     const t = message => FolioI18n.t(message);
@@ -285,7 +285,7 @@
         byId('canvas').classList.remove('paged-mode');
         sheet.style.height = '';
         byId('pageSurfaces').replaceChildren();
-        for (const property of ['position', 'top', 'left', 'width', 'height', 'min-height', 'padding', 'margin', 'box-sizing', 'overflow', 'z-index', 'column-width', 'column-gap', 'column-fill'])
+        for (const property of ['position', 'top', 'left', 'width', 'height', 'min-height', 'padding', 'margin', 'box-sizing', 'overflow', 'z-index', 'column-count', 'column-width', 'column-gap', 'column-fill'])
             editor.style.removeProperty(property);
     }
     function updatePageView() {
@@ -294,35 +294,30 @@
             updatePageIndicator();
             return;
         }
-        const measure = document.createElement('div');
-        measure.className = 'pages-content';
-        measure.style.cssText = 'position:fixed;left:-100000px;top:0;visibility:hidden;';
-        document.body.append(measure);
-        let count;
-        try {
-            count = FolioPages.paginate(byId('editor'), settings, measure);
-        }
-        catch (err) {
-            toast('No se pudo actualizar la vista paginada: ' + err.message);
-            return;
-        }
-        finally {
-            measure.remove();
-        }
         const sheet = byId('paperSheet'), editor = byId('editor'), surfaces = byId('pageSurfaces');
-        const portrait = settings.paper === 'letter' ? [816, 1056] : [793.7, 1122.52];
-        const [width, height] = settings.orientation === 'landscape' ? portrait.slice().reverse() : portrait;
-        const padding = (Number(settings.margin) || 2.5) * 37.795, gap = 25;
-        const innerWidth = width - padding * 2, innerHeight = height - padding * 2;
-        const spreadWidth = count * width + (count - 1) * gap;
-        const textWidth = count * innerWidth + (count - 1) * gap;
+        if (currentView !== 'editor' || !sheet.getClientRects().length) return;
+        const layout = FolioPages.geometry(settings);
+        const { width, height, padding, innerWidth, innerHeight, gap, columnGap } = layout;
         sheet.classList.add('paged-mode');
         byId('canvas').classList.add('paged-mode');
-        sheet.style.width = spreadWidth + 'px';
+        // One fixed writing area. The browser creates overflow columns for
+        // subsequent pages, including explicit breaks and unbreakable blocks.
+        Object.assign(editor.style, {
+            position: 'absolute', top: padding + 'px', left: padding + 'px',
+            width: innerWidth + 'px', height: innerHeight + 'px', minHeight: '0',
+            padding: '0', margin: '0', boxSizing: 'content-box', overflow: 'visible',
+            columnCount: '1', columnWidth: 'auto', columnGap: columnGap + 'px', columnFill: 'auto'
+        });
+        const count = FolioPages.pageCount(editor.scrollWidth, layout);
+        sheet.style.width = (count * width + (count - 1) * gap) + 'px';
         sheet.style.height = height + 'px';
         sheet.style.minHeight = height + 'px';
         sheet.style.padding = '0';
         sheet.style.setProperty('--page-gap', gap + 'px');
+        if (surfaces.childElementCount === count) {
+            updatePageIndicator(count);
+            return;
+        }
         surfaces.replaceChildren();
         surfaces.style.gap = gap + 'px';
         for (let index = 1; index <= count; index++) {
@@ -338,42 +333,35 @@
             }
             surfaces.append(page);
         }
-        editor.style.position = 'absolute';
-        editor.style.top = padding + 'px';
-        editor.style.left = padding + 'px';
-        editor.style.width = textWidth + 'px';
-        editor.style.height = innerHeight + 'px';
-        editor.style.minHeight = '0';
-        editor.style.padding = '0';
-        editor.style.margin = '0';
-        editor.style.boxSizing = 'content-box';
-        editor.style.overflow = 'visible';
-        editor.style.zIndex = '1';
-        editor.style.columnWidth = innerWidth + 'px';
-        editor.style.columnGap = gap + 'px';
-        editor.style.columnFill = 'auto';
         updatePageIndicator(count);
     }
     function schedulePageViewUpdate() {
         if (pageViewMode !== 'pages')
             return;
         clearTimeout(pageViewTimer);
-        pageViewTimer = setTimeout(updatePageView, 220);
+        pageViewTimer = setTimeout(updatePageView, 80);
     }
+    window.addEventListener('resize', schedulePageViewUpdate);
+    byId('editor').addEventListener('load', schedulePageViewUpdate, true);
+    document.fonts?.addEventListener('loadingdone', schedulePageViewUpdate);
+    new MutationObserver(records => {
+        if (records.some(r => r.type === 'childList' || r.target !== byId('editor'))) schedulePageViewUpdate();
+    }).observe(byId('editor'), {
+        childList: true, subtree: true, attributes: true, attributeFilter: ['style','class','src']
+    });
     function applySettings() {
         const s = active().settings = { ...defaults, ...active().settings };
         if (!pageNumberFormats.has(s.pageNumberFormat))
             s.pageNumberFormat = 'arabic';
         resetPageViewStyles();
-        const portrait = s.paper === 'letter' ? [816, 1056] : [793.7, 1122.52];
-        const [w, h] = s.orientation === 'landscape' ? portrait.slice().reverse() : portrait;
+        const { width: w, height: h, padding, innerHeight } = FolioPages.geometry(s);
         const sheet = byId('paperSheet'), ed = byId('editor');
         sheet.style.width = w + 'px';
         sheet.style.minHeight = h + 'px';
-        sheet.style.padding = (s.margin * 37.795) + 'px';
+        sheet.style.padding = padding + 'px';
         byId('canvas').style.setProperty('--paper-width', w + 'px');
         document.querySelector('.ruler').style.width = w + 'px';
-        ed.style.minHeight = Math.max(200, h - s.margin * 75.59) + 'px';
+        ed.style.minHeight = Math.max(200, innerHeight) + 'px';
         ed.style.lineHeight = s.spacing;
         ed.style.fontSize = s.size * 4 / 3 + 'px';
         ed.style.fontFamily = { serif: 'Georgia, serif', sans: 'Arial, sans-serif', mono: 'Courier New, monospace' }[s.font] || s.font || 'Georgia, serif';
@@ -390,6 +378,7 @@
     function loadEditor() {
         selection = null;
         const d = active();
+        byId('canvas').scrollLeft = byId('canvas').scrollTop = 0;
         state.active = d.id;
         if (!openTabs.includes(d.id))
             openTabs.push(d.id);
@@ -415,6 +404,7 @@
         for (const name of ['preview', 'download', 'saveDoc']) {
             byId(name).disabled = view !== 'editor';
         }
+        if (view === 'editor') updatePageView();
         if (view === 'bank')
             renderBank();
         if (view === 'exam') {
@@ -570,6 +560,26 @@
     byId('blockStyle').onchange = () => command('formatBlock', byId('blockStyle').value);
     byId('textColor').oninput = () => command('foreColor', byId('textColor').value);
     byId('highlight').oninput = () => command('hiliteColor', byId('highlight').value);
+    const questionUnits = {
+        size: ['--question-size', 'pt', 6, 24],
+        line: ['--answer-line', '', 1, 2],
+        between: ['--answer-gap', 'pt', 0, 36],
+        indent: ['--question-indent', 'mm', -10, 40]
+    };
+    function numericStyle(value, unit, min, max) {
+        if (!value || !value.endsWith(unit)) return null;
+        const number = unit ? value.slice(0, -unit.length) : value;
+        if (!/^-?\d{1,2}(?:\.\d{1,2})?$/.test(number)) return null;
+        return Number(number) >= min && Number(number) <= max ? Number(number) : null;
+    }
+    function extraFormat(prefix) {
+        return {
+            size: Number(byId(prefix + 'QuestionSize').value) || null,
+            line: Number(byId(prefix + 'AnswerLine').value) || null,
+            between: byId(prefix + 'AnswerGap').valueAsNumber,
+            indent: byId(prefix + 'Indent').valueAsNumber
+        };
+    }
     function cleanHTML(raw) {
         const doc = new DOMParser().parseFromString(String(raw ?? ''), 'text/html');
         const allowed = new Set('P DIV SPAN B STRONG I EM U S STRIKE DEL FONT A SUB SUP H1 H2 H3 H4 BLOCKQUOTE UL OL LI BR HR TABLE THEAD TBODY TFOOT TR TD TH IMG'.split(' '));
@@ -610,6 +620,10 @@
             if (el.hasAttribute('style')) {
                 const vals = Array.from(el.style).filter(k => styles.has(k)).map(k => `${k}:${el.style.getPropertyValue(k)}`);
                 if (el.matches('div.exam-item')) {
+                    for (const [name, unit, min, max] of Object.values(questionUnits)) {
+                        const value = numericStyle(el.style.getPropertyValue(name).trim(), unit, min, max);
+                        if (value !== null) vals.push(name + ':' + value + unit);
+                    }
                     for (const key of ['--option-gap', '--question-gap']) {
                         const value = el.style.getPropertyValue(key).trim();
                         if (/^\d{1,2}pt$/.test(value) && parseInt(value, 10) <= 72)
@@ -716,7 +730,7 @@
     };
     byId('pageBreak').onclick = () => insert('<div data-pagebreak="1" class="pagebreak" contenteditable="false"><br></div><p><br></p>');
     byId('rule').onclick = () => insert('<hr><p><br></p>');
-    function setZoom(delta) { zoom = Math.max(50, Math.min(150, zoom + delta)); byId('paperSheet').style.zoom = zoom / 100; document.querySelector('.ruler').style.zoom = zoom / 100; byId('zoomLevel').textContent = zoom + '%'; }
+    function setZoom(delta) { zoom = Math.max(50, Math.min(150, zoom + delta)); byId('paperSheet').style.zoom = zoom / 100; document.querySelector('.ruler').style.zoom = zoom / 100; byId('zoomLevel').textContent = zoom + '%'; schedulePageViewUpdate(); }
     byId('zoomOut').onclick = () => setZoom(-10);
     byId('zoomIn').onclick = () => setZoom(10);
     window.addEventListener('beforeunload', () => {
@@ -1402,12 +1416,22 @@
             bold: [prompt, ...prompt.querySelectorAll('b,strong,[style]')].some(el =>
                 el.matches('b,strong') || el.style.fontWeight === 'bold' || parseInt(el.style.fontWeight, 10) >= 600),
             option: gap('--option-gap', 0),
-            question: gap('--question-gap', 10)
+            question: gap('--question-gap', 10),
+            ...Object.fromEntries(Object.entries(questionUnits).map(([field, [name, unit, min, max]]) => {
+                const value = numericStyle(item.style.getPropertyValue(name)?.trim(), unit, min, max);
+                return [field, value ?? (['line', 'size'].includes(field) ? null : 0)];
+            }))
         };
     }
-    function applyQuestionStyle(item, format) {
+    function applyQuestionStyle(item, format, changeBold = true) {
+        for (const [field, [name, unit, min, max]] of Object.entries(questionUnits)) {
+            const value = numericStyle(String(format[field]) + unit, unit, min, max);
+            if (value === null) item.style.removeProperty(name);
+            else item.style.setProperty(name, value + unit);
+        }
         item.style.setProperty('--option-gap', format.option + 'pt');
         item.style.setProperty('--question-gap', format.question + 'pt');
+        if (!changeBold) return;
         const prompt = item.firstElementChild;
         // Rich text editing may split a bold wrapper into several spans.
         for (const el of prompt.querySelectorAll('b,strong,[style]')) {
@@ -1427,13 +1451,27 @@
     const formatDialog = byId('questionFormatDialog');
     const scope = byId('questionScope');
     let formatDraft = null;
+    const editedFields = new Set();
+    for (const [id, field] of Object.entries({
+        documentExamBold: 'bold', documentOptionGap: 'option', documentQuestionGap: 'question',
+        documentAnswerGap: 'between', documentIndent: 'indent', documentQuestionSize: 'size',
+        documentAnswerLine: 'line'
+    })) {
+        byId(id).addEventListener('input', () => editedFields.add(field));
+        byId(id).addEventListener('change', () => editedFields.add(field));
+    }
     formatDialog.onclose = () => { formatDraft = null; };
     scope.onchange = () => {
         const item = formatDraft.blocks[Number(scope.value) || 0];
         const style = readQuestionStyle(item);
+        editedFields.clear();
         byId('documentExamBold').checked = style.bold;
         byId('documentOptionGap').value = style.option;
         byId('documentQuestionGap').value = style.question;
+        byId('documentAnswerGap').value = style.between;
+        byId('documentIndent').value = style.indent;
+        byId('documentQuestionSize').value = style.size ?? '';
+        byId('documentAnswerLine').value = style.line ?? '';
         const list = byId('pinList');
         list.replaceChildren();
         byId('documentPins').hidden = scope.value === 'all';
@@ -1472,12 +1510,17 @@
         const optionGap = byId('documentOptionGap'), questionGap = byId('documentQuestionGap');
         if (!formatDraft || !optionGap.reportValidity() || !questionGap.reportValidity())
             return;
-        const format = { bold: byId('documentExamBold').checked,
+        const format = { ...extraFormat('document'), bold: byId('documentExamBold').checked,
             option: optionGap.valueAsNumber, question: questionGap.valueAsNumber };
         const { body, blocks } = formatDraft;
         if (scope.value === 'all') {
-            blocks.forEach(item => applyQuestionStyle(item, format));
-            active().settings.questionFormat = format;
+            // Changing the indent alone must preserve per-question overrides.
+            const changed = Object.fromEntries([...editedFields].map(field => [field, format[field]]));
+            if (editedFields.size) {
+                for (const item of blocks)
+                    applyQuestionStyle(item, { ...readQuestionStyle(item), ...changed }, editedFields.has('bold'));
+                active().settings.questionFormat = { ...(active().settings.questionFormat || format), ...changed };
+            }
         } else {
             const selected = blocks[Number(scope.value)];
             for (const [item, lines] of formatDraft.originals) {
@@ -1491,7 +1534,7 @@
             });
             const previous = readQuestionStyle(selected);
             if (Object.keys(format).some(key => format[key] !== previous[key]))
-                applyQuestionStyle(selected, format);
+                applyQuestionStyle(selected, format, format.bold !== previous.bold);
         }
         const editor = byId('editor');
         selection = null;
@@ -1652,7 +1695,7 @@
             updateExam();
         });
     byId('generateExam').onclick = () => {
-        for (const id of ['examOptionGap', 'examQuestionGap']) {
+        for (const id of ['examOptionGap', 'examQuestionGap', 'examAnswerGap', 'examIndent']) {
             if (!byId(id).reportValidity())
                 return;
         }
@@ -1669,7 +1712,13 @@
         const title = byId('examTitle').value.trim() || t('Examen tipo test'), subject = byId('examSubject').value.trim(), instr = byId('examInstructions').value.trim(), items = selected.map(q => ({ q, options: byId('shuffleA').checked ? FolioExams.shuffleOptions(q.options) : q.options.slice() }));
         const examId = createId();
         let html = `<h1>${escapeHTML(title)}</h1>${subject ? `<p>${escapeHTML(subject)}</p>` : ''}${byId('examIdentity').checked ? `<p>${t('Nombre y apellidos:')} __________________________________</p><p>${t('Fecha:')} ____________________</p>` : ''}${instr ? `<p><i>${escapeHTML(instr).replace(/\n/g, '<br>')}</i></p>` : ''}<hr>` + items.map((x, i) => questionHTML(x.q, i + 1, x.options)).join('');
-        const exam = newDocument(title, html);
+        const format = { ...extraFormat('exam'), bold: byId('examBold').checked,
+            option: Number(byId('examOptionGap').value || 0), question: Number(byId('examQuestionGap').value || '10') };
+        const content = document.createElement('div');
+        content.innerHTML = html;
+        content.querySelectorAll('.exam-item').forEach(item => applyQuestionStyle(item, format, false));
+        const exam = newDocument(title, content.innerHTML);
+        exam.settings.questionFormat = format;
         exam.examId = examId;
         exam.examRole = 'exam';
         if (byId('answerKey').checked) {

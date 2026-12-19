@@ -90,8 +90,8 @@
 <option value="Courier New">Courier New</option>
 <option value="Consolas">Consolas</option>
 <option value="Lucida Console">Lucida Console</option>
-<option value="Comic Sans MS">Comic Sans MS</option></select><select id="fontSize" aria-label="Tamaño de texto"><option>8</option>
-<option>10</option>
+<option value="Comic Sans MS">Comic Sans MS</option></select><select id="fontSize" aria-label="Tamaño de texto"><option>6</option><option>7</option><option>8</option><option>9</option>
+<option>10</option><option>11</option>
 <option selected>12</option>
 <option>14</option>
 <option>16</option>
@@ -148,7 +148,7 @@
 <div class="tools hidden" id="layoutTools">
 <div class="group">
 <label>Modo de vista <select id="pageViewMode"><option value="continuous">Continua</option>
-<option value="pages">Páginas</option></select></label>
+<option value="pages" selected>Páginas</option></select></label>
 </div>
 <div class="group">
 <label>Papel <select id="paper"><option value="a4">A4</option>
@@ -179,7 +179,7 @@
 <option value="Garamond">Garamond</option>
 <option value="Palatino Linotype">Palatino Linotype</option>
 <option value="Consolas">Consolas</option>
-<option value="Courier New">Courier New</option></select></label><label>Tamaño base <select id="baseSize"><option>10</option>
+<option value="Courier New">Courier New</option></select></label><label>Tamaño base <select id="baseSize"><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option>
 <option>11</option>
 <option>12</option>
 <option>14</option></select></label>
@@ -285,6 +285,16 @@
 <label>Entre enunciado y opciones (pt)<input id="examOptionGap" type="number" min="0" max="72" value="0"></label>
 <label>Entre preguntas (pt)<input id="examQuestionGap" type="number" min="0" max="72" value="10"></label>
 </div>
+<div class="fieldrow">
+<label>Tamaño de preguntas (pt)<select id="examQuestionSize"><option value="">Del documento</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option><option>13</option><option>14</option><option>16</option><option>18</option><option>20</option><option>22</option><option>24</option></select></label>
+<label>Interlineado de opciones<select id="examAnswerLine"><option value="">Del documento</option>
+<option value="1">1</option><option value="1.05">1,05</option><option value="1.1">1,1</option><option value="1.15">1,15</option><option value="1.25">1,25</option><option value="1.5">1,5</option><option value="2">2</option></select></label>
+</div>
+<div class="fieldrow">
+<label>Entre opciones (pt)<input id="examAnswerGap" type="number" step="0.5" min="0" max="36" value="0" required></label>
+<label>Desplazamiento (mm)<input id="examIndent" type="number" step="0.5" min="-10" max="40" value="0" required></label>
+</div>
+<small>Valores negativos hacia la izquierda y positivos hacia la derecha. Cero conserva la posición original.</small>
 </div>
 <div class="panel exam-summary">
 <div class="exam-art">☷</div>
@@ -366,6 +376,16 @@
 <label>Entre enunciado y opciones (pt)<input id="documentOptionGap" type="number" min="0" max="72" step="1" value="0" required></label>
 <label>Entre preguntas (pt)<input id="documentQuestionGap" type="number" min="0" max="72" step="1" value="10" required></label>
 </div>
+<div class="fieldrow">
+<label>Tamaño de preguntas (pt)<select id="documentQuestionSize"><option value="">Del documento</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option><option>13</option><option>14</option><option>16</option><option>18</option><option>20</option><option>22</option><option>24</option></select></label>
+<label>Interlineado de opciones<select id="documentAnswerLine"><option value="">Del documento</option>
+<option value="1">1</option><option value="1.05">1,05</option><option value="1.1">1,1</option><option value="1.15">1,15</option><option value="1.25">1,25</option><option value="1.5">1,5</option><option value="2">2</option></select></label>
+</div>
+<div class="fieldrow">
+<label>Entre opciones (pt)<input id="documentAnswerGap" type="number" step="0.5" min="0" max="36" value="0" required></label>
+<label>Desplazamiento (mm)<input id="documentIndent" type="number" step="0.5" min="-10" max="40" value="0" required></label>
+</div>
+<small>Valores negativos hacia la izquierda y positivos hacia la derecha. Cero conserva la posición original.</small>
 <div class="dialogfoot">
 <button type="button" class="outline" data-close="questionFormatDialog">Cancelar</button><button type="submit" class="primary">Aplicar formato</button>
 </div>

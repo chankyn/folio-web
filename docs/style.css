@@ -1358,7 +1358,9 @@ dialog .optionrow .pin-option { margin: 0; flex: none; font-size: 13px; }
 }
 .folio-page-body {
   box-sizing: border-box;
-  overflow: hidden;
+  /* The page clips at its paper edge, not at the left text margin. */
+  display: flow-root;
+  overflow: visible;
   word-wrap: break-word;
   line-height: 1.15;
   color: #20262e;
@@ -2162,7 +2164,8 @@ html[lang="en"] [data-pagebreak="1"]::before {
 
 /* Keep the same indents in the editor, page measurement and print. */
 :is(.paper, .folio-page-body) div.exam-item {
-  margin: 0 0 var(--question-gap, 10pt);
+  margin: 0 0 var(--question-gap, 10pt) var(--question-indent, 0mm);
+  font-size: var(--question-size, inherit);
   break-inside: avoid;
 }
 :is(.paper, .folio-page-body) .exam-item > p {
@@ -2172,6 +2175,12 @@ html[lang="en"] [data-pagebreak="1"]::before {
 :is(.paper, .folio-page-body) .exam-item > p:first-child {
   padding-left: 2.8em;
   padding-bottom: var(--option-gap, 0pt);
+}
+:is(.paper, .folio-page-body) .exam-item > p:not(:first-child) {
+  line-height: var(--answer-line, inherit);
+}
+:is(.paper, .folio-page-body) .exam-item > p:nth-child(n+3) {
+  padding-top: var(--answer-gap, 0pt);
 }
 .exam-item .exam-marker {
   display: inline-block;
@@ -2207,3 +2216,7 @@ html[lang="en"] [data-pagebreak="1"]::before {
 #updateStatus:not(:empty) { margin-top:8px; font-size:13px; }
 .update-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; justify-content:flex-end; }
 @media print { #updateNotice:not([hidden]) { display:none !important; } }
+
+@media (max-width: 520px) {
+  #questionFormatForm .fieldrow, #examView .fieldrow { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}

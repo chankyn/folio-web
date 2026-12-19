@@ -64,3 +64,20 @@ test('La numeración de páginas admite formatos arábigo, romano y alfabético'
   assert.equal(pages.formatPageNumber(27, 'alpha-lower'), 'aa');
   assert.equal(pages.formatPageNumber(4000, 'roman-upper'), '4000');
 });
+
+test('Las columnas del editor mantienen los dos márgenes entre páginas', () => {
+  for (const paper of ['a4', 'letter']) {
+    for (const orientation of ['portrait', 'landscape']) {
+      for (const margin of [1.5, 2.5, 3.5]) {
+        const layout = pages.geometry({ paper, orientation, margin });
+        const { width, height, padding, innerWidth, innerHeight, gap, columnGap } = layout;
+        assert.ok(Math.abs(innerWidth + columnGap - width - gap) < 0.001);
+        assert.ok(Math.abs(innerHeight + 2 * padding - height) < 0.001);
+        for (const count of [1, 2, 3, 10, 100]) {
+          const measured = Math.round(count * innerWidth + (count - 1) * columnGap);
+          assert.equal(pages.pageCount(measured, layout), count);
+        }
+      }
+    }
+  }
+});
