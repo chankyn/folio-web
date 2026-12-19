@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Folio Web 1.0 · Documentos y exámenes</title>
+<title>Folio Web · Documentos y exámenes</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#245b9a">
 <link rel="icon" href="folio-icon.png" type="image/png">
@@ -12,9 +12,15 @@
 </head>
 <body>
 <a class="skip-link" href="#editorView">Saltar al editor</a>
+<aside id="updateNotice" hidden aria-live="polite">
+<div><strong>Nueva versión disponible</strong> <span id="availableVersion" data-no-translate></span>
+<div id="updateStatus" role="status"></div></div>
+<div class="update-actions"><button type="button" class="outline" id="updateLater">Más tarde</button>
+<button type="button" class="primary" id="updateNow">Actualizar ahora</button></div>
+</aside>
 <header class="top"><div class="branding">
 <span class="logo"><img src="folio-icon.png" alt="Folio" width="30" height="30"></span><div>
-<strong>folio<span class="dot">.</span></strong><small>WEB · 1.0</small>
+<strong>folio<span class="dot">.</span></strong><small id="installedVersion" data-no-translate></small>
 </div>
 </div>
 <div class="docname">
@@ -392,7 +398,7 @@
 <div id="importList"></div>
 <div class="dialogfoot">
 <button class="outline" data-close="importDialog">Cancelar</button><button class="primary" id="importConfirm">Importar confirmadas</button>
-</div></dialog><script src="vendor/jszip.min.js"></script><script src="i18n.js"></script><script src="release.js"></script><script src="browser-store.js"></script><script src="browser-import.js"></script><script src="import.js"></script><script src="math.js"></script><script src="pages.js"></script><script src="latex.js"></script><script src="lists.js"></script><script src="web-init.js"></script><script src="document-catalog.js"></script><script src="exam-planner.js"></script><script src="app.js"></script>
+</div></dialog><script src="vendor/jszip.min.js"></script><script src="release.js"></script><script src="i18n.js"></script><script src="browser-store.js"></script><script src="browser-import.js"></script><script src="import.js"></script><script src="math.js"></script><script src="pages.js"></script><script src="latex.js"></script><script src="lists.js"></script><script src="updates.js"></script><script src="web-init.js"></script><script src="document-catalog.js"></script><script src="exam-planner.js"></script><script src="app.js"></script>
 </body>
 </html>
 

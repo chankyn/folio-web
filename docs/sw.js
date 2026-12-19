@@ -8,7 +8,7 @@ const APP_FILES = [
   './', './index.html', './style.css', './i18n.js',
   './app.js', './document-catalog.js', './exam-planner.js',
   './import.js', './latex.js', './math.js', './lists.js', './pages.js',
-  './release.js', './browser-store.js', './browser-import.js', './web-init.js',
+  './release.js', './browser-store.js', './browser-import.js', './web-init.js', './updates.js',
   './folio-icon.png', './manifest.webmanifest',
   './vendor/jszip.min.js', './pdf-style.mjs',
   './vendor/pdfjs/pdf.min.mjs', './vendor/pdfjs/pdf.worker.min.mjs',
@@ -19,8 +19,16 @@ self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
     await cache.addAll(APP_FILES.map(path => new Request(path, { cache: 'reload' })));
-    await self.skipWaiting();
+    // On first install the browser activates automatically. Subsequent
+    // releases wait for consent or for all old clients to close.
   })());
+});
+
+self.addEventListener('message', event => {
+  if (event.data?.type === 'FOLIO_VERSION')
+    event.source?.postMessage({ type: 'FOLIO_VERSION', version: FOLIO_RELEASE });
+  if (event.data?.type === 'FOLIO_ACTIVATE')
+    event.waitUntil(self.skipWaiting());
 });
 
 self.addEventListener('activate', event => {
@@ -39,18 +47,12 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
 
-  // Un HTML actualizado debe llegar antes que una copia antigua de la interfaz.
-  if (request.mode === 'navigate') {
-    event.respondWith((async () => {
-      try { return await fetch(request); }
-      catch {
-        return await caches.match('./index.html')
-          || Response.error();
-      }
-    })());
-    return;
-  }
-
-  // Los recursos versionados pueden reutilizarse sin consultar a la red.
-  event.respondWith(caches.match(request).then(cached => cached || fetch(request)));
+  // Read only from this worker's cache. A waiting release may already
+  // have a complete cache, but its HTML and scripts must switch together.
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    const page = request.mode === 'navigate' &&
+      [self.registration.scope, new URL('index.html', self.registration.scope).href].includes(url.origin + url.pathname);
+    return (await cache.match(page ? './index.html' : request)) || fetch(request);
+  })());
 });

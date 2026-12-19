@@ -106,19 +106,21 @@
                     bankSyncedVersion = Math.max(bankSyncedVersion, bankStamp);
                 if (stamp === state.savedAt)
                     byId('saveState').textContent = 'Guardado en este navegador';
+                return true;
             }
             catch (err) {
                 if (stamp === state.savedAt)
                     byId('saveState').textContent = 'No se pudo guardar · exporta copia';
                 toast('Error al guardar: ' + err.message);
+                return false;
             }
         });
         return saveQueue;
     }
     async function flushWorkspace() {
         saveEditor();
-        await persist();
-        if (storageError || byId('saveState').textContent !== 'Guardado en este navegador')
+        // The translated status label is not a storage acknowledgement.
+        if (!await persist())
             throw Error('No se ha confirmado el guardado en IndexedDB. Exporta una copia.');
     }
     function scheduleSave() { byId('saveState').textContent = 'Guardando…'; clearTimeout(saveTimer); saveTimer = setTimeout(persist, 850); }
@@ -731,8 +733,8 @@
     // Web version: closing browser tabs is controlled by the browser, not a native host.
     byId('quit').textContent = t('Acerca de Folio Web');
     byId('quit').onclick = () => alert(FolioI18n.language === 'en'
-        ? 'Folio Web 1.0 stores your documents and questions in this browser using IndexedDB. Export regular backups. There is no automatic sync between devices.'
-        : 'Folio Web 1.0 guarda tus documentos y preguntas en este navegador mediante IndexedDB. Exporta copias de seguridad regularmente. No existe sincronización automática entre equipos.');
+        ? 'Folio Web ' + FOLIO_RELEASE + ' stores your documents and questions in this browser using IndexedDB. Export regular backups. There is no automatic sync between devices.'
+        : 'Folio Web ' + FOLIO_RELEASE + ' guarda tus documentos y preguntas en este navegador mediante IndexedDB. Exporta copias de seguridad regularmente. No existe sincronización automática entre equipos.');
     function download(blob, name) { const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000); }
     function fileName(s) { return String(s).replace(/[\\/:*?"<>|]/g, '-').trim() || 'documento'; }
     function printDocument() {
@@ -2170,6 +2172,7 @@
     byId('download').textContent = t('Imprimir / PDF');
     byId('preview').textContent = t('Ver páginas');
     byId('engineState').textContent = t('100 % local · IndexedDB');
+    FolioUpdates.start(flushWorkspace);
     if (storageError)
         toast('Almacenamiento IndexedDB no disponible: ' + storageError.message);
     else if (checkpointFailed)

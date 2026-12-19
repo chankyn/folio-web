@@ -7,6 +7,12 @@
 const FolioI18n = (() => {
   const preferenceKey = 'folio.interface.language';
   const english = {
+    'Nueva versión disponible': 'New version available',
+    'Más tarde': 'Later',
+    'Actualizar ahora': 'Update now',
+    'Guardando y actualizando…': 'Saving and updating…',
+    'No se pudo guardar. Exporta una copia antes de actualizar.': 'Save failed. Export a backup before updating.',
+    'No se pudo activar la actualización. Vuelve a intentarlo.': 'Update could not be activated. Try again.',
     'Anclar': 'Pin',
     'Anclada': 'Pinned',
     'Respuestas ancladas en este examen': 'Pinned options in this exam',
@@ -483,7 +489,7 @@ const FolioI18n = (() => {
     document.documentElement.lang = language;
     const editor = document.getElementById('editor');
     if (editor) editor.lang = language;
-    document.title = language === 'en' ? 'Folio Web 1.0 · Documents and exams' : 'Folio Web 1.0 · Documentos y exámenes';
+    document.title = 'Folio Web ' + (typeof FOLIO_RELEASE === 'string' ? FOLIO_RELEASE : '') + (language === 'en' ? ' · Documents and exams' : ' · Documentos y exámenes');
     const switcher = document.getElementById('languageSwitch');
     if (switcher) switcher.value = language;
     apply();
@@ -499,7 +505,7 @@ const FolioI18n = (() => {
     document.documentElement.lang = language;
     const editor = document.getElementById('editor');
     if (editor) editor.lang = language;
-    document.title = language === 'en' ? 'Folio Web 1.0 · Documents and exams' : 'Folio Web 1.0 · Documentos y exámenes';
+    document.title = 'Folio Web ' + (typeof FOLIO_RELEASE === 'string' ? FOLIO_RELEASE : '') + (language === 'en' ? ' · Documents and exams' : ' · Documentos y exámenes');
     apply();
     const observer = new MutationObserver(records => {
       for (const record of records) {

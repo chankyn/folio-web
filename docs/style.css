@@ -2195,3 +2195,15 @@ html[lang="en"] [data-pagebreak="1"]::before {
 .exam-filters fieldset { border:1px solid var(--line); margin:10px 0; border-radius:8px; min-width:0; }
 .exam-filters .choices { max-height:175px; overflow:auto; display:flex; flex-wrap:wrap; gap:8px 14px; padding:8px 0; }
 .exam-filters .check { margin:0; overflow-wrap:anywhere; }
+
+.branding #installedVersion { display:block; white-space:nowrap; font-size:10px; letter-spacing:.5px; }
+#updateNotice:not([hidden]) {
+  position:fixed; right:16px; bottom:46px; z-index:9999;
+  width:min(390px, calc(100vw - 32px)); padding:16px;
+  background:white; color:#18324b; border:1px solid #c5d6e8;
+  box-shadow:0 6px 24px #172f5226; border-radius:12px;
+}
+#availableVersion { color:var(--accent); font-weight:600; }
+#updateStatus:not(:empty) { margin-top:8px; font-size:13px; }
+.update-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; justify-content:flex-end; }
+@media print { #updateNotice:not([hidden]) { display:none !important; } }
