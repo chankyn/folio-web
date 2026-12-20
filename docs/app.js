@@ -1473,11 +1473,31 @@
                     line.remove();
             } else
                 questionEnd(line).after(block);
-        } else
-            (editor.querySelector(':scope > article:last-child > .folio-page-body') || editor).append(block);
-        selection = document.createRange();
-        selection.setStartAfter(block);
-        selection.collapse(true);
+        } else {
+            const parent = editor.querySelector(':scope > article:last-child > .folio-page-body') || editor;
+            const last = parent.lastElementChild;
+            const trailingParagraph = last?.matches('p') && !last.textContent.trim() &&
+                !last.querySelector('img,.folio-equation,[data-pagebreak]') ? last : null;
+            if (trailingParagraph)
+                trailingParagraph.before(block);
+            else
+                parent.append(block);
+        }
+        let next = block.nextElementSibling;
+        if (!next?.matches('p') || next.textContent.trim() || next.querySelector('img,.folio-equation,[data-pagebreak]')) {
+            next = document.createElement('p');
+            block.after(next);
+        }
+        const caret = document.createRange();
+        caret.selectNodeContents(next);
+        caret.collapse(false);
+        selection = caret.cloneRange();
+        if (currentView === 'editor') {
+            editor.focus();
+            const nativeSelection = window.getSelection();
+            nativeSelection.removeAllRanges();
+            nativeSelection.addRange(caret);
+        }
         editor.dispatchEvent(new Event('input', { bubbles: true }));
         saveEditor();
         const existingSolution = findSolutionDocument(doc);
