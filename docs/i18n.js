@@ -43,6 +43,7 @@ const FolioI18n = (() => {
     'No se pudo guardar. Exporta una copia antes de actualizar.': 'Save failed. Export a backup before updating.',
     'No se pudo activar la actualización. Vuelve a intentarlo.': 'Update could not be activated. Try again.',
     'Anclar': 'Pin',
+    '＋ Añadir texto al final': '＋ Add text at end',
     'Anclada': 'Pinned',
     'Respuestas ancladas en este examen': 'Pinned options in this exam',
     'Anclar mantiene la letra de esa opción al mezclar las respuestas.': 'Pin an option to keep its letter when answers are shuffled.',

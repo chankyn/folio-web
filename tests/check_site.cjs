@@ -42,6 +42,7 @@ test('El diseño incluye controles de página, numeración y formato de pregunta
   assert.match(html, /id="openQuestionFormat"/);
   assert.match(html, /id="questionFormatDialog"/);
   assert.match(html, /id="shuffleDocumentQuestions"/);
+  assert.match(html, /id="addTextAtEnd"/);
 });
 
 test('La web publica solo recursos de producto, no documentos de usuarios', () => {

@@ -53,6 +53,7 @@ test('Question bank insertion labels are translated', () => {
   assert.equal(english.t('＋ Añadir al documento'), '＋ Add to document');
   assert.equal(english.t('＋ Añadir con respuestas mezcladas'), '＋ Add with shuffled answers');
   assert.equal(english.t('Aleatorizar preguntas y respuestas'), 'Shuffle questions and answers');
+  assert.equal(english.t('＋ Añadir texto al final'), '＋ Add text at end');
   assert.equal(english.t('Formato de preguntas'), 'Question formatting');
   assert.equal(english.t('Aplicar al documento'), 'Apply to document');
   assert.equal(english.t('Pregunta añadida al documento y al solucionario.'), 'Question added to the document and answer key.');
