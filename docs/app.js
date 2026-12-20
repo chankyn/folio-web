@@ -1031,22 +1031,28 @@
     byId('addTextAtEnd').onclick = () => {
         saveEditor();
         const editor = byId('editor');
-        const parent = editor.querySelector(':scope > article:last-child > .folio-page-body') || editor;
-        let paragraph = parent.lastElementChild;
+        const blocks = FolioPages.blocks(editor);
+        const last = blocks.at(-1);
+        let paragraph = last;
         if (!paragraph?.matches('p') || paragraph.textContent.trim() ||
             paragraph.querySelector('img,.folio-equation,[data-pagebreak]')) {
             paragraph = document.createElement('p');
             paragraph.append(document.createElement('br'));
-            parent.append(paragraph);
+            if (last)
+                last.after(paragraph);
+            else
+                editor.append(paragraph);
         }
+        updatePageView();
+        paragraph = FolioPages.blocks(editor).at(-1) || paragraph;
+        editor.focus();
         selection = document.createRange();
         selection.selectNodeContents(paragraph);
         selection.collapse(true);
-        editor.focus();
         const nativeSelection = window.getSelection();
         nativeSelection.removeAllRanges();
         nativeSelection.addRange(selection);
-        editor.dispatchEvent(new Event('input', { bubbles: true }));
+        capture();
         saveEditor();
     };
     function setZoom(delta) { zoom = Math.max(50, Math.min(150, zoom + delta)); byId('paperSheet').style.zoom = zoom / 100; document.querySelector('.ruler').style.zoom = zoom / 100; byId('zoomLevel').textContent = zoom + '%'; schedulePageViewUpdate(); }
