@@ -7,7 +7,7 @@
     const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, char => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
     }[char]));
-    const defaults = { paper: 'a4', orientation: 'portrait', margin: 2.5, spacing: 1.15, font: 'serif', size: 11, pageNumbers: true, pageNumberFormat: 'arabic' };
+    const defaults = { packPages: false, paper: 'a4', orientation: 'portrait', margin: 2.5, spacing: 1.15, font: 'serif', size: 11, pageNumbers: true, pageNumberFormat: 'arabic' };
     const pageNumberFormats = new Set(['arabic', 'roman-upper', 'roman-lower', 'alpha-upper', 'alpha-lower']);
     const newDocument = (title = FolioI18n.t('Documento sin título'), html = '') => ({ id: createId(), title, html, settings: { ...defaults }, updated: Date.now(), lastOpened: Date.now() });
     const demo = newDocument(FolioI18n.language === 'en' ? 'Welcome to Folio' : 'Documento de bienvenida', '<h1>Bienvenido a Folio</h1><p>Tu espacio para escribir, dar formato y preparar evaluaciones.</p><p>Trabaja como en un procesador de textos habitual: selecciona una palabra, aplica <b>negrita</b> o <i>cursiva</i>, cambia el estilo de un título y exporta el resultado en PDF.</p><h2>Empieza a crear</h2><ul><li>Crea un documento nuevo o continúa este ejemplo.</li><li>Inserta tablas, imágenes y saltos de página.</li><li>Organiza tus preguntas y genera exámenes personalizados.</li></ul><p>Todo el trabajo de composición se realiza automáticamente.</p>');
@@ -272,7 +272,18 @@
             byId('docSearch').select();
         }
     });
-    const settingControls = { paper: 'paper', orientation: 'orientation', margin: 'margin', spacing: 'spacing', baseFont: 'font', baseSize: 'size', pageNumbers: 'pageNumbers', pageNumberFormat: 'pageNumberFormat' };
+    const pinToolbar = byId('pinToolbar');
+    const pinKey = 'folio.toolbar.pinned';
+    try { pinToolbar.checked = localStorage.getItem(pinKey) !== 'false'; } catch { }
+    function applyToolbarPin() {
+        document.body.classList.toggle('toolbar-pinned', pinToolbar.checked);
+    }
+    pinToolbar.onchange = () => {
+        applyToolbarPin();
+        try { localStorage.setItem(pinKey, String(pinToolbar.checked)); } catch { }
+    };
+    applyToolbarPin();
+    const settingControls = { packPages: 'packPages', paper: 'paper', orientation: 'orientation', margin: 'margin', spacing: 'spacing', baseFont: 'font', baseSize: 'size', pageNumbers: 'pageNumbers', pageNumberFormat: 'pageNumberFormat' };
     function updatePageIndicator(count) {
         const settings = active().settings;
         if (pageViewMode === 'pages') {
@@ -963,6 +974,15 @@
         reader.onload = () => insert(`<p><img src="${reader.result}" alt="Imagen" width="500"></p><p><br></p>`);
         reader.readAsDataURL(f);
     };
+    // An insertion between visual fragments would detach the remaining
+    // answers. Treat every fragment as part of the same logical question.
+    function questionEnd(block) {
+        const parts = FolioPages.blocks(editRoot);
+        let index = parts.indexOf(block);
+        if (index < 0) return block;
+        while (parts[index + 1]?.matches?.('.exam-continuation')) index++;
+        return parts[index];
+    }
     byId('pageBreak').onclick = () => {
         restore();
         const range = window.getSelection().getRangeAt(0).cloneRange();
@@ -990,7 +1010,8 @@
             const before = document.createRange();
             before.selectNodeContents(block);
             before.setEnd(start, range.startOffset);
-            if (before.toString().length) block.after(marker);
+            if (block.matches('.exam-continuation') || before.toString().length)
+                questionEnd(block).after(marker);
             else block.before(marker);
         }
         if (!marker.nextSibling) {
@@ -1451,7 +1472,7 @@
                 if (!hasContent(line) && !line.querySelector('br, hr'))
                     line.remove();
             } else
-                line.after(block);
+                questionEnd(line).after(block);
         } else
             (editor.querySelector(':scope > article:last-child > .folio-page-body') || editor).append(block);
         selection = document.createRange();
@@ -2062,6 +2083,7 @@
         content.querySelectorAll('.exam-item').forEach(item => applyQuestionStyle(item, format, false));
         const exam = newDocument(title, content.innerHTML);
         exam.settings.questionFormat = format;
+        exam.settings.packPages = byId('examPackPages').checked;
         exam.examId = examId;
         exam.examRole = 'exam';
         if (byId('answerKey').checked) {

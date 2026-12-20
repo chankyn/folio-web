@@ -2241,3 +2241,22 @@ html[lang="en"] [data-pagebreak="1"]::before {
 .bank-usage select { width: auto; max-width: 100%; }
 .question.in-document { box-shadow: inset 3px 0 #208374; }
 .chip.usage-badge { background: #d9f4ed; color: #10584e; font-weight: 700; }
+
+/* The canvas already scrolls independently in constrained layouts.
+   On long documents the viewport scrolls, so avoid a hidden scroll ancestor. */
+@media screen {
+  body.toolbar-pinned .main { overflow: clip; }
+  body.toolbar-pinned #editorView > .ribbon {
+    position: sticky;
+    top: 0;
+    z-index: 12;
+    flex-shrink: 0;
+    max-height: 45dvh;
+    overflow: auto;
+    box-shadow: 0 3px 9px #24365020;
+  }
+  body.toolbar-pinned .tabs { overflow-x: auto; flex-shrink: 0; }
+}
+:is(.paper, .folio-page-body) .exam-item.exam-continuation > p:nth-child(2) {
+  padding-top: var(--answer-gap, 0pt);
+}

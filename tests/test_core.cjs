@@ -201,3 +201,99 @@ test('Encabezados de dos líneas por documento sin alterar el área de texto', (
     assert.deepEqual(pages.geometry({margin,header}),pages.geometry({margin}));
   }
 });
+
+test('Aprovechar páginas divide entre respuestas y conserva la pregunta al guardar', () => {
+  // Fixed block heights make pagination independent of installed fonts.
+  class Block {
+    constructor(tag, size=0, label='') {
+      this.tagName = tag.toUpperCase();
+      this.size = size;
+      this.label = label;
+      this.nodeType = 1;
+      this.childNodes = [];
+      this.attrs = {};
+      this.dataset = {};
+      this.style = {};
+      this.className = '';
+      this.classList = {
+        add: name => this.className += ' ' + name,
+        contains: name => this.className.split(' ').includes(name),
+        remove: name => this.className = this.className.split(' ').filter(x=>x!==name).join(' ')
+      };
+    }
+    get children(){ return this.childNodes; }
+    get firstChild(){ return this.children[0]; }
+    get lastElementChild(){ return this.children.at(-1); }
+    matches(selector){ return this.classList.contains(selector.split('.').at(-1)); }
+    querySelector(){ return this.children.find(n=>n.matches('.folio-preview-page')); }
+    getAttribute(key){ return this.attrs[key]; }
+    setAttribute(key,value){ this.attrs[key]=value; }
+    hasAttribute(key){ return key in this.attrs; }
+    removeAttribute(key){ delete this.attrs[key]; }
+    remove(){ if(this.parent) this.parent.childNodes=this.parent.children.filter(n=>n!==this); }
+    append(...items){ for(const n of items){ n.remove(); n.parent=this; this.children.push(n); } }
+    replaceChildren(...items){ this.childNodes=[]; this.append(...items); }
+    cloneNode(deep){
+      const copy=new Block(this.tagName,this.size,this.label);
+      copy.className=this.className;
+      copy.attrs={...this.attrs};
+      if(deep) copy.append(...this.children.map(n=>n.cloneNode(true)));
+      return copy;
+    }
+    getBoundingClientRect(){ return {height:this.size+this.children.reduce((s,n)=>s+n.size,0)}; }
+  }
+  const context = {
+    document:{body:new Block('body'),createElement:tag=>new Block(tag)},
+    getComputedStyle:()=>({fontSize:'14px',fontFamily:'Arial'})
+  };
+  const code=require('node:fs').readFileSync(require.resolve('../docs/pages.js'),'utf8');
+  const layout=require('node:vm').runInNewContext(code+'\nFolioPages',context);
+  function run(packPages,used,manual=false) {
+    const source=new Block('div'), target=new Block('div'), item=new Block('div');
+    item.className='exam-item';
+    for(const label of ['Q','A','B','C','D']) item.append(new Block('p',100,label));
+    item.children[3].setAttribute('data-pinned','1');
+    source.append(new Block('p',used));
+    if(manual) {
+      const marker=new Block('div');
+      marker.setAttribute('data-pagebreak','1');
+      source.append(marker);
+    }
+    source.append(item);
+    const settings={packPages,margin:2.5};
+    layout.paginate(source,settings,target,true);
+    const read=root=>root.children.map(page=>page.firstChild.children.flatMap(n=>n.children.map(c=>c.label)).join(''));
+    const output=read(target);
+    const flat=layout.flatten(target);
+    assert.equal(flat.children.length,manual?3:2);
+    assert.equal(flat.lastElementChild.children.map(n=>n.label).join(''),'QABCD');
+    assert.equal(flat.lastElementChild.children[3].getAttribute('data-pinned'),'1');
+    const preview=new Block('div');
+    layout.paginate(target,settings,preview);
+    assert.deepEqual(read(preview),output);
+    layout.paginate(target,{...settings,packPages:false},preview);
+    assert.deepEqual(read(preview),['','QABCD']);
+    return output;
+  }
+  assert.deepEqual(run(true,600),['QAB','CD']);
+  assert.deepEqual(run(false,600),['','QABCD']);
+  assert.deepEqual(run(true,800),['','QABCD']);
+  assert.deepEqual(run(true,600,true),['','QABCD']);
+});
+
+test('La barra se fija por defecto y recuerda la preferencia del navegador', () => {
+  const source=require('node:fs').readFileSync(require.resolve('../docs/app.js'),'utf8');
+  const code=source.slice(source.indexOf('    const pinToolbar ='),source.indexOf('    const settingControls ='));
+  let value=null, pinned;
+  const control={};
+  const load=()=>require('node:vm').runInNewContext(code,{
+    byId:()=>control, localStorage:{getItem:()=>value,setItem:(key,v)=>value=v},
+    document:{body:{classList:{toggle:(key,v)=>pinned=v}}}
+  });
+  load();
+  assert.equal(pinned,true);
+  control.checked=false;
+  control.onchange();
+  load();
+  assert.equal(pinned,false);
+});

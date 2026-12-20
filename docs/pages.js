@@ -65,7 +65,8 @@ const FolioPages = (() => {
         for (const node of blocks(editor)) {
             const clone = node.cloneNode(true);
             const last = copy.lastElementChild;
-            if (clone.hasAttribute?.('data-continuation') && last?.tagName === clone.tagName) {
+            if (clone.hasAttribute?.('data-continuation') && last?.tagName === clone.tagName &&
+                (!clone.classList.contains('exam-continuation') || last.matches('.exam-item'))) {
                 if (clone.tagName === 'TABLE') {
                     const rows = last.tBodies[0] || last.createTBody();
                     for (const row of [...clone.rows]) rows.append(row);
@@ -197,15 +198,26 @@ const FolioPages = (() => {
                 add(el, cost);
                 return;
             }
-            if (cost <= innerH) {
+            const question = el.matches('.exam-item') && el.children.length > 1;
+            if (cost <= innerH && !(question && settings.packPages === true)) {
                 newPage();
                 add(el, cost);
                 return;
             }
-            if (el.matches('.exam-item') && el.children.length > 1) {
-                // Very long questions may continue on the next page, between
-                // options. Normal questions always move as a unit.
-                if (remaining < innerH) newPage();
+            if (question) {
+                // Keep the prompt with at least one answer whenever they fit
+                // on a fresh sheet. Each answer remains an intact paragraph.
+                if (remaining < innerH) {
+                    const pair = el.cloneNode(false);
+                    pair.append(el.children[0].cloneNode(true), el.children[1].cloneNode(true));
+                    if (settings.packPages !== true || height(pair) > remaining) {
+                        newPage();
+                        if (cost <= innerH) {
+                            add(el, cost);
+                            return;
+                        }
+                    }
+                }
                 let part = el.cloneNode(false);
                 for (const child of [...el.childNodes]) {
                     part.append(child);

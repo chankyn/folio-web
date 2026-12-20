@@ -7,6 +7,9 @@
 const FolioI18n = (() => {
   const preferenceKey = 'folio.interface.language';
   const english = {
+    'Fijar barra de herramientas': 'Pin toolbar',
+    'Aprovechar páginas': 'Use available page space',
+    'Permite continuar las respuestas en la página siguiente.': 'Allow answers to continue on the next page.',
     'Encabezado': 'Header',
     'Encabezado de página': 'Page header',
     'Primera línea': 'First line',
