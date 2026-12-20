@@ -1362,6 +1362,21 @@ dialog .optionrow .pin-option { margin: 0; flex: none; font-size: 13px; }
   max-height: 650px;
   object-fit: contain;
 }
+.folio-preview-page[data-header]::before {
+  content: attr(data-header);
+  position: absolute;
+  left: var(--header-inset);
+  right: var(--header-inset);
+  bottom: calc(100% - var(--header-inset) + 8px);
+  white-space: pre;
+  text-align: var(--header-align);
+  font: 9pt/1.2 Arial, sans-serif;
+  color: #35465a;
+  padding-bottom: 4px;
+  pointer-events: none;
+  user-select: none;
+}
+.folio-preview-page[data-header-rule]::before { border-bottom: 1px solid #8795a7; }
 .folio-preview-page[data-page-number]::after {
   content: attr(data-page-number);
   pointer-events: none;
@@ -2211,3 +2226,18 @@ html[lang="en"] [data-pagebreak="1"]::before {
   padding-right: 0;
   text-align: left;
 }
+
+.bank-usage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 10px 15px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--line);
+}
+.bank-usage strong { overflow-wrap: anywhere; }
+.bank-usage output { color: #155e54; margin-right: auto; }
+.bank-usage select { width: auto; max-width: 100%; }
+.question.in-document { box-shadow: inset 3px 0 #208374; }
+.chip.usage-badge { background: #d9f4ed; color: #10584e; font-weight: 700; }

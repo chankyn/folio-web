@@ -107,7 +107,7 @@
 </div>
 <div class="group">
 <div class="toolrow">
-<button data-cmd="justifyLeft" title="Alinear a la izquierda">☰</button><button data-cmd="justifyCenter" title="Centrar">≡</button><button data-cmd="justifyRight" title="Alinear a la derecha">☷</button><button data-cmd="justifyFull" title="Justificar">▤</button>
+<button id="openParagraph" type="button" title="Espaciado de párrafo">Espaciado</button><button data-cmd="justifyLeft" title="Alinear a la izquierda">☰</button><button data-cmd="justifyCenter" title="Centrar">≡</button><button data-cmd="justifyRight" title="Alinear a la derecha">☷</button><button data-cmd="justifyFull" title="Justificar">▤</button>
 </div>
 <div class="toolrow">
 <button data-cmd="insertUnorderedList" title="Viñetas">•≡</button><button data-cmd="insertOrderedList" title="Numeración">1≡</button><button id="listIndent" title="Crear subviñeta · Tab" aria-label="Aumentar nivel">⇥</button><button id="listOutdent" title="Subir nivel · Mayús+Tab" aria-label="Reducir nivel">⇤</button>
@@ -185,6 +185,7 @@
 <option>14</option></select></label>
 </div>
 <div class="group">
+<button type="button" id="openHeader">Encabezado</button>
 <label class="check"><input type="checkbox" id="pageNumbers"> Numerar páginas</label>
 <label>Formato del número <select id="pageNumberFormat"><option value="arabic">Arábigos · 1, 2, 3</option>
 <option value="roman-upper">Romanos · I, II, III</option>
@@ -237,6 +238,15 @@
 <option value="Fácil">Fácil</option>
 <option value="Media">Media</option>
 <option value="Difícil">Difícil</option></select><button id="importBank" class="outline">Importar banco</button><button id="exportBank" class="outline">Exportar JSON</button><button id="exportCSV" class="outline">Exportar CSV</button>
+</div>
+<div class="bank-usage">
+<strong id="usageTitle" data-no-translate></strong>
+<output id="usageCount" aria-live="polite"></output>
+<select id="usageFilter" aria-label="Presencia en el documento">
+<option value="">Todas las preguntas</option>
+<option value="used">Solo las incluidas</option>
+<option value="unused">Solo las pendientes de añadir</option>
+</select>
 </div>
 <div class="bulk-tags">
 <button id="selectResults" type="button">Seleccionar resultados</button>
@@ -363,6 +373,38 @@
 <button class="close" data-close="pickDialog">×</button>
 </div>
 <div id="pickList"></div></dialog>
+<dialog id="headerDialog" aria-labelledby="headerTitle"><form id="headerForm">
+<div class="dialoghead"><h2 id="headerTitle">Encabezado de página</h2>
+<button type="button" class="close" data-close="headerDialog" aria-label="Cerrar">×</button></div>
+<label>Primera línea<input id="headerFirst" maxlength="48" placeholder="Universidad · Grado en Turismo"></label>
+<label>Segunda línea (opcional)<input id="headerSecond" maxlength="48" placeholder="Economía · Parcial 2 · Modelo A"></label>
+<div class="fieldrow">
+<label>Alineación<select id="headerAlign"><option value="left">Izquierda</option><option value="center">Centrado</option><option value="right">Derecha</option></select></label>
+<label>Mostrar en<select id="headerScope"><option value="all">Todas las páginas</option><option value="first">Solo la primera página</option><option value="rest">Desde la segunda página</option></select></label>
+</div>
+<label class="check"><input type="checkbox" id="headerRule">Línea separadora</label>
+<p>Hasta 48 caracteres por línea. Visible en modo Páginas, vista previa e impresión.</p>
+<div class="dialogfoot">
+<button type="button" id="removeHeader">Quitar encabezado</button>
+<button type="button" data-close="headerDialog">Cancelar</button>
+<button type="submit" class="primary">Aplicar</button>
+</div></form></dialog>
+<dialog id="paragraphDialog" aria-labelledby="paragraphTitle"><form id="paragraphForm">
+<div class="dialoghead"><h2 id="paragraphTitle">Espaciado de párrafo</h2>
+<button type="button" class="close" data-close="paragraphDialog" aria-label="Cerrar">×</button></div>
+<label>Aplicar a<select id="paragraphScope">
+<option value="selection">Selección o párrafo actual</option>
+<option value="all">Todo el documento</option></select></label>
+<div class="fieldrow">
+<label>Anterior (pt)<input id="paragraphBefore" type="number" min="0" max="72" step="0.01"></label>
+<label>Posterior (pt)<input id="paragraphAfter" type="number" min="0" max="72" step="0.01"></label>
+</div>
+<p>Deja un campo vacío para conservar su valor. Escribe 0 para quitar el espacio.</p>
+<div class="dialogfoot">
+<button type="button" id="resetParagraph">Restablecer espaciado</button>
+<button type="button" data-close="paragraphDialog">Cancelar</button>
+<button type="submit" class="primary">Aplicar formato</button>
+</div></form></dialog>
 <dialog id="questionFormatDialog"><form id="questionFormatForm">
 <div class="dialoghead">
 <h2>Formato de preguntas</h2>

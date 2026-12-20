@@ -423,6 +423,7 @@
         }
         byId('pageViewMode').value = pageViewMode;
         updatePageView();
+        syncFontSize();
     }
     function loadEditor() {
         selection = null;
@@ -505,6 +506,35 @@
     });
     for (const [id, key] of Object.entries(settingControls))
         byId(id).onchange = () => { const x = byId(id); active().settings[key] = x.type === 'checkbox' ? x.checked : ['margin', 'spacing', 'size'].includes(key) ? Number(x.value) : x.value; applySettings(); scheduleSave(); };
+    byId('openHeader').onclick = () => {
+        const header = FolioPages.headerSettings(active().settings.header);
+        byId('headerFirst').value = header.first;
+        byId('headerSecond').value = header.second;
+        byId('headerAlign').value = header.align;
+        byId('headerScope').value = header.scope;
+        byId('headerRule').checked = header.rule;
+        byId('headerDialog').showModal();
+    };
+    function saveHeader(value) {
+        saveEditor();
+        const doc = active();
+        const header = FolioPages.headerSettings(value);
+        if (header.first || header.second) doc.settings.header = header;
+        else delete doc.settings.header;
+        doc.updated = Date.now();
+        byId('headerDialog').close();
+        updatePageView();
+        scheduleSave();
+    }
+    byId('removeHeader').onclick = () => saveHeader(null);
+    byId('headerForm').onsubmit = event => {
+        event.preventDefault();
+        saveHeader({
+            first: byId('headerFirst').value, second: byId('headerSecond').value,
+            align: byId('headerAlign').value, scope: byId('headerScope').value,
+            rule: byId('headerRule').checked
+        });
+    };
     byId('pageViewMode').onchange = () => { pageViewMode = byId('pageViewMode').value; applySettings(); };
     function capture() {
         const s = window.getSelection();
@@ -527,6 +557,141 @@
             s.addRange(r);
         }
     }
+    // Keep a bookmark while the modal owns focus, including across repagination.
+    const spacingDialog = byId('paragraphDialog');
+    const spacingScope = byId('paragraphScope');
+    const spacingFields = { marginTop: byId('paragraphBefore'), marginBottom: byId('paragraphAfter') };
+    let spacingMark = null;
+
+    function paragraphTargets(root, range) {
+        const selector = 'p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,div';
+        const blocks = [...root.querySelectorAll(selector)].filter(node =>
+            !node.closest('[data-pagebreak],.folio-equation,[contenteditable="false"]') &&
+            !node.matches('.folio-page-body,.exam-item') &&
+            (!node.querySelector(selector + ',table,ul,ol') || node.matches('li') && !node.querySelector(':scope > p')));
+        // A new contenteditable can contain inline text without a paragraph.
+        // Wrap it only on Apply, leaving the document untouched on Cancel.
+        const runs = [];
+        for (const parent of [root, ...root.querySelectorAll('.folio-page-body')]) {
+            let run = [];
+            for (const child of parent.childNodes) {
+                if (child.nodeType === 1 && child.matches(selector + ',article,hr,table,ul,ol')) {
+                    run = [];
+                    continue;
+                }
+                if (!run.length) runs.push(run);
+                run.push(child);
+            }
+        }
+        const loose = runs.filter(run => run.some(node => node.textContent.trim()) &&
+            (!range || run.some(node => range.collapsed ? node.contains(range.startContainer) : range.intersectsNode(node))));
+        if (!range) return blocks.concat(loose);
+        const chosen = new Set(blocks.filter(node => range.collapsed
+            ? node.contains(range.startContainer) : range.intersectsNode(node)));
+        // A paragraph split between sheets is saved as one block.
+        let first = null;
+        const groups = new Map();
+        for (const block of blocks) {
+            if (!first || !block.hasAttribute('data-continuation')) {
+                first = block;
+                groups.set(first, []);
+            }
+            groups.get(first).push(block);
+        }
+        return [...groups.values()].filter(parts => parts.some(part => chosen.has(part))).flat().concat(loose);
+    }
+    function applyParagraphSpacing(blocks, values) {
+        for (let block of blocks) {
+            if (Array.isArray(block)) {
+                if (Object.values(values).every(value => value === null)) continue;
+                const paragraph = document.createElement('p');
+                block[0].before(paragraph);
+                paragraph.append(...block);
+                block = paragraph;
+            }
+            for (const [property, value] of Object.entries(values)) {
+                if (value === '') continue;
+                block.style[property] = value === null ? '' : value + 'pt';
+            }
+        }
+    }
+    function spacingTargets() {
+        if (spacingScope.value === 'all') return paragraphTargets(editRoot, null);
+        return spacingMark ? paragraphTargets(editRoot, recoverRange(editRoot, spacingMark)) : [];
+    }
+    function showSpacingValues() {
+        const blocks = spacingTargets();
+        for (const [property, field] of Object.entries(spacingFields)) {
+            const values = new Set(blocks.map(block => Array.isArray(block) ? null : getComputedStyle(block)[property]));
+            field.value = '';
+            field.placeholder = values.size === 1 && !values.has(null)
+                ? String(Math.round(parseFloat([...values][0]) * 75) / 100) : t('Varios');
+        }
+    }
+    byId('openParagraph').onmousedown = event => event.preventDefault();
+    byId('openParagraph').onclick = () => {
+        capture();
+        spacingMark = rememberRange(editRoot, selection);
+        const hasTarget = spacingMark && paragraphTargets(editRoot, selection).length;
+        spacingScope.options[0].disabled = !hasTarget;
+        spacingScope.value = hasTarget ? 'selection' : 'all';
+        showSpacingValues();
+        spacingDialog.showModal();
+    };
+    spacingScope.onchange = showSpacingValues;
+    function finishSpacing(reset) {
+        const blocks = spacingTargets();
+        if (!blocks.length) return toast('No hay párrafos en el ámbito elegido.');
+        const values = Object.fromEntries(Object.entries(spacingFields).map(([key, field]) =>
+            [key, reset ? null : field.value]));
+        if (!reset && Object.values(values).every(value => value === '')) return spacingFields.marginTop.focus();
+        applyParagraphSpacing(blocks, values);
+        spacingDialog.close();
+        if (spacingMark) {
+            selection = recoverRange(editRoot, spacingMark);
+            restore();
+        }
+        saveEditor();
+        updatePageView();
+    }
+    byId('paragraphForm').onsubmit = event => { event.preventDefault(); finishSpacing(false); };
+    byId('resetParagraph').onclick = () => finishSpacing(true);
+
+    function selectedFontPoints(root, range) {
+        const points = element => Math.round(parseFloat(getComputedStyle(element).fontSize) * 75) / 100;
+        if (!range || !root.contains(range.commonAncestorContainer)) return points(root);
+        const start = range.startContainer;
+        const fallback = start.nodeType === 3 ? start.parentElement : start;
+        if (range.collapsed || range.commonAncestorContainer.nodeType === 3) return points(fallback);
+        const walker = document.createTreeWalker(range.commonAncestorContainer, NodeFilter.SHOW_TEXT);
+        let size;
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!range.intersectsNode(node)) continue;
+            const from = node === start ? range.startOffset : 0;
+            const to = node === range.endContainer ? range.endOffset : node.length;
+            if (from >= to || !node.data.slice(from, to).trim()) continue;
+            if (node.parentElement.closest('[data-pagebreak],.folio-equation')) continue;
+            const value = points(node.parentElement);
+            if (size !== undefined && size !== value) return null;
+            size = value;
+        }
+        return size ?? points(fallback);
+    }
+    function syncFontSize() {
+        const control = byId('fontSize');
+        const size = selectedFontPoints(editRoot, selection);
+        const value = size === null ? '' : String(size);
+        const label = size === null ? t('Varios') : value;
+        if (control.value === value && control.selectedOptions[0]?.textContent === label) return;
+        control.querySelector('[data-current-size]')?.remove();
+        if (![...control.options].some(option => option.value === value)) {
+            const option = new Option(label, value);
+            option.dataset.currentSize = '1';
+            option.disabled = size === null;
+            control.prepend(option);
+        }
+        control.value = value;
+    }
     let formatFrame = 0;
     document.addEventListener('selectionchange', () => {
         capture();
@@ -536,6 +701,7 @@
             formatFrame = 0;
             if (currentView !== 'editor')
                 return;
+            syncFontSize();
             for (const b of all('[data-cmd]')) {
                 try {
                     b.classList.toggle('on', document.queryCommandState(b.dataset.cmd));
@@ -605,7 +771,20 @@
         listIndent(ev.shiftKey);
     });
     byId('font').onchange = () => command('fontName', byId('font').value);
-    byId('fontSize').onchange = () => { restore(); document.execCommand('styleWithCSS', false, false); document.execCommand('fontSize', false, '7'); byId('editor').querySelectorAll('font[size="7"]').forEach(el => { el.removeAttribute('size'); el.style.fontSize = byId('fontSize').value + 'pt'; }); capture(); saveEditor(); };
+    byId('fontSize').onchange = event => {
+        const size = event.target.value;
+        if (!size) return;
+        restore();
+        document.execCommand('styleWithCSS', false, false);
+        document.execCommand('fontSize', false, '7');
+        editRoot.querySelectorAll('font[size="7"]').forEach(el => {
+            el.removeAttribute('size');
+            el.style.fontSize = size + 'pt';
+        });
+        capture();
+        saveEditor();
+        syncFontSize();
+    };
     byId('blockStyle').onchange = () => command('formatBlock', byId('blockStyle').value);
     byId('textColor').oninput = () => command('foreColor', byId('textColor').value);
     byId('highlight').oninput = () => command('hiliteColor', byId('highlight').value);
@@ -668,6 +847,12 @@
             }
             if (el.hasAttribute('style')) {
                 const vals = Array.from(el.style).filter(k => styles.has(k)).map(k => `${k}:${el.style.getPropertyValue(k)}`);
+                if (el.matches('p,h1,h2,h3,h4,li,blockquote,div:not(.exam-item)')) {
+                    for (const key of ['margin-top', 'margin-bottom']) {
+                        const amount = numericStyle(el.style.getPropertyValue(key).trim(), 'pt', 0, 72);
+                        if (amount !== null) vals.push(key + ':' + amount + 'pt');
+                    }
+                }
                 if (el.matches('div.exam-item')) {
                     for (const [name, unit, min, max] of Object.values(questionUnits)) {
                         const value = numericStyle(el.style.getPropertyValue(name).trim(), unit, min, max);
@@ -967,7 +1152,38 @@
         renderBank();
         toast('Etiquetas añadidas.');
     };
+    // Rebuild from the current document, never from a cached list of insertions.
+    function documentUsage(root, bank) {
+        const ids = new Map(bank.map(q => [String(q.displayId), q.id]));
+        const known = new Set(bank.map(q => q.id));
+        const usage = new Map();
+        for (const prompt of root.querySelectorAll('p[data-question-id],p[data-bank-id]')) {
+            if (prompt.hasAttribute('data-continuation')) continue;
+            // A reused display number must not override a different stable ID.
+            const id = prompt.dataset.questionId || ids.get(prompt.dataset.bankId);
+            if (!known.has(id)) continue;
+            const number = Number(prompt.dataset.questionNumber);
+            if (!usage.has(id)) usage.set(id, []);
+            usage.get(id).push(Number.isSafeInteger(number) && number > 0 ? number : null);
+        }
+        return usage;
+    }
+    function matchesUsage(usage, id, mode) {
+        return !mode || usage.has(id) === (mode === 'used');
+    }
     function renderBank() {
+        const doc = active();
+        const target = doc.examRole === 'answer-key' ? findExamDocument(doc) || doc : doc;
+        let root = editRoot;
+        if (target !== doc) {
+            const template = document.createElement('template');
+            template.innerHTML = target.html;
+            root = template.content;
+        }
+        const usage = documentUsage(root, state.bank);
+        const mode = byId('usageFilter').value;
+        byId('usageTitle').textContent = target.title;
+        byId('usageCount').textContent = t('En el documento') + ' · ' + usage.size;
         refreshTags();
         const bank = state.bank, ts = topics(), filter = byId('topicFilter'), old = filter.value;
         const signature = ts.join('\u001f');
@@ -982,7 +1198,7 @@
         byId('statTopics').textContent = ts.length;
         byId('statHard').textContent = bank.filter(q => q.difficulty === 'Difícil').length;
         const search = byId('search').value.toLocaleLowerCase('es');
-        const filtered = bank.filter(q => matchesTag(q, 'tagFilter') && (!filter.value || q.topic === filter.value) && (!byId('difficultyFilter').value || q.difficulty === byId('difficultyFilter').value) && (!search || searchable(q).includes(search)));
+        const filtered = bank.filter(q => matchesUsage(usage, q.id, mode) && matchesTag(q, 'tagFilter') && (!filter.value || q.topic === filter.value) && (!byId('difficultyFilter').value || q.difficulty === byId('difficultyFilter').value) && (!search || searchable(q).includes(search)));
         byId('selectResults').disabled = !filtered.length;
         byId('selectResults').onclick = () => {
             filtered.forEach(q => selectedQuestions.add(q.id));
@@ -999,6 +1215,16 @@
             const row = document.createElement('div');
             row.className = 'question';
             row.innerHTML = `<div class="question-main"><h3>${escapeHTML(q.text)}</h3><small class="question-id">ID: <code data-no-translate>${escapeHTML(q.displayId)}</code></small><div class="chips"><span class="chip" data-no-translate>${escapeHTML(q.topic)}</span><span class="chip">${escapeHTML(q.difficulty)}</span>${q.exclusionGroup ? `<span class="chip" data-no-translate>Exclusión · ${escapeHTML(q.exclusionGroup)}</span>` : ''}${FolioImport.tags(q.tags).map(tag => `<span class="chip" data-no-translate>#${escapeHTML(tag)}</span>`).join('')}<span class="chip correct">${q.options.length} respuestas</span></div><div class="qanswers">${q.options.map((a, i) => `<div class="${a.id === q.correct ? 'correcttext' : ''}">${String.fromCharCode(97 + i)}. ${escapeHTML(a.text)}${a.pinned === true ? ' · ' + escapeHTML(t('Anclada')) : ''}${a.id === q.correct ? ' ✓' : ''}</div>`).join('')}</div></div><div class="qactions"><button title="Editar pregunta">Editar</button><button title="Eliminar pregunta" class="danger">Eliminar</button><button class="add-question outline" title="${escapeHTML(t('＋ Añadir al documento'))}">${escapeHTML(t('＋ Añadir al documento'))}</button><button class="add-question-shuffled outline" title="${escapeHTML(t('＋ Añadir con respuestas mezcladas'))}">${escapeHTML(t('＋ Añadir con respuestas mezcladas'))}</button></div>`;
+            const positions = usage.get(q.id);
+            if (positions) {
+                row.classList.add('in-document');
+                const badge = document.createElement('span');
+                badge.className = 'chip usage-badge';
+                badge.textContent = '✓ ' + t('En el documento');
+                if (positions.every(Boolean)) badge.textContent += ' · ' + positions.map(n => '#' + n).join(', ');
+                else if (positions.length > 1) badge.textContent += ' × ' + positions.length;
+                row.querySelector('.chips').prepend(badge);
+            }
             const check = document.createElement('input');
             check.type = 'checkbox';
             check.checked = selectedQuestions.has(q.id);
@@ -1039,7 +1265,7 @@
         }
     }
     let searchTimer;
-    for (const id of ['search', 'tagFilter', 'topicFilter', 'difficultyFilter'])
+    for (const id of ['search', 'tagFilter', 'topicFilter', 'difficultyFilter', 'usageFilter'])
         byId(id).addEventListener(id === 'search' ? 'input' : 'change', id === 'search' ? () => { bankPage = 0; clearTimeout(searchTimer); searchTimer = setTimeout(renderBank, 150); } : () => { bankPage = 0; renderBank(); });
     function optionRow(text = '', correct = false, pinned = false) {
         const row = document.createElement('div');
@@ -1254,6 +1480,7 @@
         renderTabs();
         wordCount();
         persist();
+        if (currentView === 'bank') renderBank();
         toast('Pregunta añadida al documento y al solucionario.');
     }
     function questionBlockNumber(item, fallback) {

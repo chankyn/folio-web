@@ -33,6 +33,19 @@ const FolioPages = (() => {
         }
         return String(n);
     }
+    function headerSettings(header) {
+        const line = text => typeof text === 'string' ? text.replace(/\s+/g, ' ').trim().slice(0, 48) : '';
+        return {
+            first: line(header?.first), second: line(header?.second),
+            align: ['left', 'center', 'right'].includes(header?.align) ? header.align : 'left',
+            scope: ['first', 'rest'].includes(header?.scope) ? header.scope : 'all',
+            rule: header?.rule === true
+        };
+    }
+    function pageHeader(header, number) {
+        if ((header.scope === 'first' && number !== 1) || (header.scope === 'rest' && number === 1)) return '';
+        return [header.first, header.second].filter(Boolean).join('\n');
+    }
     function geometry(settings) {
         const [width, height] = size(settings);
         const padding = (Number(settings.margin) || 2.5) * 37.795;
@@ -74,6 +87,7 @@ const FolioPages = (() => {
         measure.style.cssText = `position:fixed;left:-99999px;top:0;visibility:hidden;width:${innerW}px;height:auto;box-sizing:border-box;font-family:${font};font-size:${fs};line-height:${line};`;
         document.body.append(measure);
         let page = null, content = null, pages = 0, remaining = innerH;
+        const header = headerSettings(settings.header);
         function newPage() {
             page = document.createElement('article');
             page.className = 'folio-preview-page';
@@ -84,6 +98,14 @@ const FolioPages = (() => {
             page.append(content);
             container.append(page);
             pages++;
+            // Generated content stays outside the editable text and the saved HTML.
+            const heading = pageHeader(header, pages);
+            if (heading) {
+                page.dataset.header = heading;
+                page.style.setProperty('--header-inset', pad + 'px');
+                page.style.setProperty('--header-align', header.align);
+                if (header.rule) page.dataset.headerRule = '1';
+            }
             if (settings.pageNumbers !== false)
                 page.dataset.pageNumber = formatPageNumber(pages, settings.pageNumberFormat);
             remaining = innerH;
@@ -238,7 +260,7 @@ const FolioPages = (() => {
             measure.remove();
         }
     }
-    return { paginate, formatPageNumber, geometry, flatten, blocks };
+    return { headerSettings, pageHeader, paginate, formatPageNumber, geometry, flatten, blocks };
 })();
 if (typeof module !== 'undefined')
     module.exports = FolioPages;

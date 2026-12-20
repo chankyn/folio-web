@@ -108,3 +108,96 @@ test('Reasigna grupos compartidos entre cuotas y respeta porcentajes', () => {
   assert.deepEqual(new Set(exams.plan(pool,2,'weighted',{A:50,B:50}).selected),new Set([b,c]));
   assert.ok(exams.plan([a,b],2,'weighted',{A:50,B:50}).error);
 });
+
+test('Espaciado de selección, cursor, continuaciones y documento completo', () => {
+  const source = require('node:fs').readFileSync(require.resolve('../docs/app.js'), 'utf8');
+  const code = source.slice(source.indexOf('    function paragraphTargets('), source.indexOf('    function spacingTargets('));
+  const {paragraphTargets, applyParagraphSpacing} = require('node:vm').runInNewContext(
+    code + '\n({paragraphTargets, applyParagraphSpacing})');
+  const make = (continued=false) => ({
+    style:{marginBottom:'4pt'}, closest:()=>null, matches:()=>false, querySelector:()=>null,
+    hasAttribute:()=>continued, contains(node){return this === node;}
+  });
+  const a=make(), b=make(), c=make(true), d=make();
+  const root={childNodes:[],querySelectorAll:s=>s==='.folio-page-body'?[]:[a,b,c,d]};
+  const selected=paragraphTargets(root,{collapsed:false,intersectsNode:n=>n===c || n===d});
+  applyParagraphSpacing(selected,{marginTop:6,marginBottom:''});
+  assert.equal(a.style.marginTop,undefined);
+  for (const item of [b,c,d]) assert.deepEqual(item.style,{marginTop:'6pt',marginBottom:'4pt'});
+  applyParagraphSpacing(paragraphTargets(root,{collapsed:true,startContainer:a}),{marginBottom:0});
+  assert.equal(a.style.marginBottom,'0pt');
+  assert.equal(b.style.marginBottom,'4pt');
+  applyParagraphSpacing(paragraphTargets(root,null),{marginTop:null,marginBottom:null});
+  for (const item of [a,b,c,d]) assert.deepEqual(item.style,{marginTop:'',marginBottom:''});
+});
+
+test('Al reabrir solo conserva espaciados válidos en puntos', () => {
+  const source = require('node:fs').readFileSync(require.resolve('../docs/app.js'), 'utf8');
+  const extract = name => source.match(new RegExp('    function ' + name + '\\([\\s\\S]*?\\n    }'))[0];
+  const check = value => {
+    let saved;
+    const el = {tagName:'P',attributes:[],hasAttribute:k=>k==='style',getAttribute:()=>null,
+      removeAttribute(){},matches:s=>s.startsWith('p,h1'),setAttribute(k,v){if(k==='style')saved=v;},
+      style:Object.assign(['margin-top','margin-bottom'],{getPropertyValue:k=>k==='margin-top'?value:'0pt'})};
+    class DOMParser {parseFromString(){return {body:{querySelectorAll:()=>[el]}};}}
+    require('node:vm').runInNewContext(extract('numericStyle') + '\n' + extract('cleanHTML') + '\ncleanHTML("")',{DOMParser});
+    return saved;
+  };
+  assert.equal(check('12.5pt'),'margin-top:12.5pt;margin-bottom:0pt');
+  for(const value of ['-2pt','73pt','3em','auto']) assert.equal(check(value),'margin-bottom:0pt');
+});
+
+test('Tamaño en puntos para cursor, texto mixto, decimales y límites de selección', () => {
+  const source = require('node:fs').readFileSync(require.resolve('../docs/app.js'), 'utf8');
+  const code = source.slice(source.indexOf('    function selectedFontPoints('),source.indexOf('    function syncFontSize('));
+  const root = {contains:()=>true,fontSize:'14.6667px'};
+  const text = px => ({nodeType:3,length:3,data:'abc',parentElement:{fontSize:px+'px',closest:()=>null}});
+  const a=text(16), b=text(14), blank={...text(20),data:'   '};
+  const read = require('node:vm').runInNewContext(code+'\nselectedFontPoints',{
+    getComputedStyle:node=>node,NodeFilter:{SHOW_TEXT:4},
+    document:{createTreeWalker(){const nodes=[a,blank,b];return {nextNode:()=>nodes.shift()};}}
+  });
+  const range={commonAncestorContainer:root,startContainer:a,startOffset:0,endContainer:b,endOffset:3,intersectsNode:()=>true};
+  assert.equal(read(root,null),11);
+  assert.equal(read(root,{...range,collapsed:true}),12);
+  assert.equal(read(root,range),null);
+  assert.equal(read(root,{...range,endOffset:0}),12);
+  assert.equal(read(root,{...range,startOffset:3}),10.5);
+  assert.equal(read(root,{...range,startContainer:b,commonAncestorContainer:b}),10.5);
+});
+
+test('El banco identifica preguntas del documento por ID y conserva números repetidos', () => {
+  const source = require('node:fs').readFileSync(require.resolve('../docs/app.js'), 'utf8');
+  const code = source.slice(source.indexOf('    function documentUsage('),source.indexOf('    function renderBank('));
+  const {documentUsage, matchesUsage} = require('node:vm').runInNewContext(code+'\n({documentUsage, matchesUsage})');
+  const bank = ['a','b','c'].map((id,i)=>({id,displayId:i+1}));
+  const entry = (questionId,bankId,questionNumber,continued=false) => ({
+    dataset:{questionId,bankId,questionNumber},hasAttribute:()=>continued
+  });
+  const nodes=[entry('a','1','3'),entry('a','1','7'),entry('a','1','7',true),
+    entry(undefined,'2','8'),entry('deleted','3','9')];
+  const root={querySelectorAll:()=>nodes};
+  const used=documentUsage(root,bank);
+  assert.deepEqual([...used.get('a')],[3,7]);
+  assert.deepEqual([...used.get('b')],[8]);
+  assert.equal(used.size,2);
+  assert.ok(matchesUsage(used,'c','unused'));
+  assert.ok(matchesUsage(used,'a','used'));
+  assert.ok(!matchesUsage(used,'b','unused'));
+  nodes.length=0;
+  assert.equal(documentUsage(root,bank).size,0);
+});
+
+test('Encabezados de dos líneas por documento sin alterar el área de texto', () => {
+  const header = pages.headerSettings({first:' Economía ',second:'Modelo A',align:'center',rule:true});
+  assert.equal(pages.pageHeader(header,1),'Economía\nModelo A');
+  assert.equal(pages.pageHeader(header,4),'Economía\nModelo A');
+  assert.equal(pages.pageHeader({...header,scope:'first'},2),'');
+  assert.equal(pages.pageHeader({...header,scope:'rest'},1),'');
+  assert.equal(pages.pageHeader({...header,scope:'rest'},2),'Economía\nModelo A');
+  assert.equal(pages.pageHeader(pages.headerSettings(null),1),'');
+  assert.equal(pages.headerSettings({align:'invalid',first:'x'.repeat(90)}).first.length,48);
+  for (const margin of [1.5,2.5,3.5]) {
+    assert.deepEqual(pages.geometry({margin,header}),pages.geometry({margin}));
+  }
+});
