@@ -21,6 +21,48 @@ const FolioLists = (() => {
             d++;
         p = p.parentElement;
     } return d; })(); return list.tagName === 'OL' ? ['decimal', 'lower-alpha', 'lower-roman'][depth % 3] : ['disc', 'circle', 'square', 'dash'][depth % 4]; }
+    function editorBlocks(editor) {
+        return [...editor.childNodes].flatMap(node => {
+            if (!node.matches?.('article.folio-preview-page'))
+                return [node];
+            const body = node.querySelector(':scope > .folio-page-body');
+            return body ? [...body.childNodes] : [];
+        });
+    }
+    function nextListNumber(list) {
+        let next = Number(list.getAttribute('start'));
+        if (!Number.isSafeInteger(next) || next < 1)
+            next = 1;
+        for (const item of list.children) {
+            if (item.tagName !== 'LI')
+                continue;
+            const value = Number(item.getAttribute('value'));
+            if (Number.isSafeInteger(value) && value > 0)
+                next = value;
+            next++;
+        }
+        return next;
+    }
+    function continueNumbering(editor) {
+        let previous = null;
+        let canContinue = false;
+        for (const block of editorBlocks(editor)) {
+            if (block.nodeType === 3 && !block.textContent.trim())
+                continue;
+            if (block.tagName === 'OL') {
+                const style = block.getAttribute('data-list-style') || 'decimal';
+                if (previous && canContinue && previous.style === style) {
+                    const start = nextListNumber(previous.list);
+                    if (Number.isSafeInteger(start) && start > 0)
+                        block.setAttribute('start', String(start));
+                }
+                previous = { list: block, style };
+                canContinue = true;
+            }
+            else if (block.tagName !== 'P' || !previous)
+                previous = canContinue = false;
+        }
+    }
     function setStyle(list, style, custom = '•') {
         if (!list)
             return null;
@@ -82,6 +124,7 @@ const FolioLists = (() => {
                 list.querySelectorAll(':scope > li').forEach(li => { if (!li.hasAttribute('data-marker'))
                     li.setAttribute('data-marker', '•'); });
         }
+        continueNumbering(editor);
     }
     function apply(editor, selection, style, marker = '•') {
         const list = currentList(editor, selection);
@@ -92,7 +135,7 @@ const FolioLists = (() => {
         return true;
     }
     function settings(editor) { const list = currentList(editor); return { style: list?.getAttribute('data-list-style') || null, marker: list?.querySelector(':scope > li')?.getAttribute('data-marker') || '•' }; }
-    return { styles, numbered, glyphs, safeStyle, safeMarker, currentList, setStyle, normalize, apply, settings };
+    return { styles, numbered, glyphs, safeStyle, safeMarker, currentList, setStyle, normalize, continueNumbering, apply, settings };
 })();
 if (typeof module !== 'undefined')
     module.exports = FolioLists;

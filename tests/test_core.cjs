@@ -5,6 +5,7 @@ const { test } = require('node:test');
 const documents = require('../docs/document-catalog.js');
 const exams = require('../docs/exam-planner.js');
 const pages = require('../docs/pages.js');
+const lists = require('../docs/lists.js');
 
 const fixture = [
   { id: 'a', title: 'Macroeconomía', path: 'repaso-1.folio', updated: 100, lastOpened: 300 },
@@ -77,6 +78,23 @@ test('Las hojas verticales mantienen los márgenes de impresión y la separació
       }
     }
   }
+});
+
+test('La numeración de listas continúa tras párrafos intermedios', () => {
+  const list = (count, start = null) => ({
+    tagName: 'OL', nodeType: 1, children: Array.from({ length: count }, () => ({
+      tagName: 'LI', getAttribute: () => null
+    })),
+    getAttribute(name) { return name === 'data-list-style' ? 'decimal' : name === 'start' ? start : null; },
+    setAttribute(name, value) { if (name === 'start') this.start = value; }
+  });
+  const first = list(2), resumed = list(1);
+  const paragraphs = [{ tagName: 'P', nodeType: 1 }, { tagName: 'P', nodeType: 1 }];
+  lists.continueNumbering({ childNodes: [first, ...paragraphs, resumed] });
+  assert.equal(resumed.start, '3');
+  const separated = list(1);
+  lists.continueNumbering({ childNodes: [first, { tagName: 'H2', nodeType: 1 }, separated] });
+  assert.equal(separated.start, undefined);
 });
 
 test('Exclusión opcional y normalizada en examen aleatorio y CSV', () => {

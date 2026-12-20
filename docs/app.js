@@ -480,7 +480,7 @@
     function deferEditorSave() { clearTimeout(editorInputTimer); editorInputTimer = setTimeout(saveEditor, 180); }
     byId('newDoc').onclick = () => addDoc(newDocument());
     byId('title').oninput = deferEditorSave;
-    byId('editor').oninput = () => { deferEditorSave(); schedulePageViewUpdate(); };
+    byId('editor').oninput = () => { FolioLists.continueNumbering(byId('editor')); deferEditorSave(); schedulePageViewUpdate(); };
     byId('duplicate').onclick = () => {
         saveEditor();
         const source = active();
@@ -821,7 +821,7 @@
     }
     function cleanHTML(raw) {
         const doc = new DOMParser().parseFromString(String(raw ?? ''), 'text/html');
-        const allowed = new Set('P DIV SPAN B STRONG I EM U S STRIKE DEL FONT A SUB SUP H1 H2 H3 H4 BLOCKQUOTE UL OL LI BR HR TABLE THEAD TBODY TFOOT TR TD TH IMG'.split(' '));
+        const allowed = new Set('P DIV SPAN B STRONG I EM U S STRIKE DEL FONT A SUB SUP H1 H2 H3 H4 BLOCKQUOTE UL OL LI BR HR TABLE COLGROUP COL THEAD TBODY TFOOT TR TD TH IMG'.split(' '));
         const styles = new Set(['font-family', 'font-size', 'font-weight', 'font-style', 'color', 'background-color', 'text-align', 'text-decoration', 'text-decoration-line']);
         for (const el of [...doc.body.querySelectorAll('*')]) {
             if (!allowed.has(el.tagName)) {
@@ -832,8 +832,13 @@
                 continue;
             }
             for (const attr of [...el.attributes]) {
-                if (!['style', 'align', 'class', 'contenteditable', 'data-pagebreak', 'data-latex', 'data-question-id', 'data-question-number', 'data-bank-id', 'data-pinned', 'role', 'src', 'width', 'alt', 'color', 'face', 'size', 'data-list-style', 'data-marker'].includes(attr.name))
+                if (!['style', 'align', 'class', 'contenteditable', 'data-pagebreak', 'data-latex', 'data-question-id', 'data-question-number', 'data-bank-id', 'data-pinned', 'role', 'src', 'width', 'alt', 'color', 'face', 'size', 'data-list-style', 'data-marker', 'start'].includes(attr.name))
                     el.removeAttribute(attr.name);
+            }
+            if (el.hasAttribute('start')) {
+                const start = Number(el.getAttribute('start'));
+                if (el.tagName !== 'OL' || !Number.isSafeInteger(start) || start < 1 || start > 1000000)
+                    el.removeAttribute('start');
             }
             if (el.hasAttribute('data-pinned') && (el.tagName !== 'P' || el.dataset.pinned !== '1'))
                 el.removeAttribute('data-pinned');
@@ -858,6 +863,12 @@
             }
             if (el.hasAttribute('style')) {
                 const vals = Array.from(el.style).filter(k => styles.has(k)).map(k => `${k}:${el.style.getPropertyValue(k)}`);
+                if (el.tagName === 'COL') {
+                    const width = el.style.getPropertyValue('width').trim();
+                    if (/^(?:\d{1,3}(?:\.\d{1,2})?%|\d{1,4}px)$/.test(width) &&
+                        (width.endsWith('%') ? Number.parseFloat(width) > 0 && Number.parseFloat(width) <= 100 : Number.parseFloat(width) <= 2000))
+                        vals.push('width:' + width);
+                }
                 if (el.matches('p,h1,h2,h3,h4,li,blockquote,div:not(.exam-item)')) {
                     for (const key of ['margin-top', 'margin-bottom']) {
                         const amount = numericStyle(el.style.getPropertyValue(key).trim(), 'pt', 0, 72);
@@ -960,6 +971,82 @@
             return;
         insert('<table><tbody>' + Array.from({ length: r }, () => '<tr>' + Array.from({ length: c }, () => '<td>&nbsp;</td>').join('') + '</tr>').join('') + '</tbody></table><p><br></p>');
     };
+    let tableResize = null;
+    function tableBoundary(event) {
+        const cell = event.target.closest?.('td,th');
+        const table = cell?.closest('table');
+        if (!table || !table.rows.length)
+            return null;
+        const rows = [...table.rows];
+        const count = rows[0].cells.length;
+        if (count < 2 || rows.some(row => row.cells.length !== count ||
+            [...row.cells].some(item => item.colSpan !== 1 || item.rowSpan !== 1)))
+            return null;
+        const rect = cell.getBoundingClientRect();
+        const fromLeft = event.clientX - rect.left;
+        const fromRight = rect.right - event.clientX;
+        if (Math.min(fromLeft, fromRight) > 6)
+            return null;
+        const boundary = fromRight <= fromLeft ? cell.cellIndex : cell.cellIndex - 1;
+        return boundary >= 0 && boundary < count - 1 ? { table, boundary, rows, count } : null;
+    }
+    function prepareTableColumns({ table, rows, count }) {
+        const widths = Array.from(rows[0].cells, cell => cell.getBoundingClientRect().width);
+        const total = widths.reduce((sum, width) => sum + width, 0);
+        if (!total)
+            return null;
+        let group = table.querySelector(':scope > colgroup');
+        if (!group || group.children.length !== count) {
+            group = document.createElement('colgroup');
+            group.replaceChildren(...widths.map(() => document.createElement('col')));
+            table.prepend(group);
+        }
+        const columns = [...group.children];
+        widths.forEach((width, index) => { columns[index].style.width = (width / total * 100) + '%'; });
+        return { columns, widths: widths.map(width => width / total * 100), total };
+    }
+    editRoot.addEventListener('pointermove', event => {
+        if (!tableResize) {
+            editRoot.style.cursor = tableBoundary(event) ? 'col-resize' : '';
+            return;
+        }
+        if (event.pointerId !== tableResize.pointerId)
+            return;
+        const { columns, widths, total, boundary, startX } = tableResize;
+        const sum = widths[boundary] + widths[boundary + 1];
+        const min = Math.min(2, sum / 3);
+        const left = Math.max(min, Math.min(sum - min, widths[boundary] + (event.clientX - startX) / total * 100));
+        columns[boundary].style.width = left + '%';
+        columns[boundary + 1].style.width = (sum - left) + '%';
+    });
+    editRoot.addEventListener('pointerdown', event => {
+        if (event.button !== 0 || tableResize)
+            return;
+        const target = tableBoundary(event);
+        if (!target)
+            return;
+        const prepared = prepareTableColumns(target);
+        if (!prepared)
+            return;
+        event.preventDefault();
+        capture();
+        editRoot.focus();
+        tableResize = { ...prepared, boundary: target.boundary, startX: event.clientX, pointerId: event.pointerId };
+        flowObserver.disconnect();
+        editRoot.setPointerCapture(event.pointerId);
+    });
+    function finishTableResize(event) {
+        if (!tableResize || event.pointerId !== tableResize.pointerId)
+            return;
+        tableResize = null;
+        editRoot.style.cursor = '';
+        if (editRoot.hasPointerCapture(event.pointerId))
+            editRoot.releasePointerCapture(event.pointerId);
+        saveEditor();
+        updatePageView();
+    }
+    editRoot.addEventListener('pointerup', finishTableResize);
+    editRoot.addEventListener('pointercancel', finishTableResize);
     byId('addImage').onclick = () => byId('fileImage').click();
     byId('fileImage').onchange = async (ev) => {
         const f = ev.target.files[0];
