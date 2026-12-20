@@ -6,6 +6,7 @@ const documents = require('../docs/document-catalog.js');
 const exams = require('../docs/exam-planner.js');
 const pages = require('../docs/pages.js');
 const lists = require('../docs/lists.js');
+const word = require('../docs/word-export.js');
 
 const fixture = [
   { id: 'a', title: 'Macroeconomía', path: 'repaso-1.folio', updated: 100, lastOpened: 300 },
@@ -89,12 +90,90 @@ test('La numeración de listas continúa tras párrafos intermedios', () => {
     setAttribute(name, value) { if (name === 'start') this.start = value; }
   });
   const first = list(2), resumed = list(1);
-  const paragraphs = [{ tagName: 'P', nodeType: 1 }, { tagName: 'P', nodeType: 1 }];
-  lists.continueNumbering({ childNodes: [first, ...paragraphs, resumed] });
+  const paragraph = { tagName: 'P', nodeType: 1 };
+  const textBlock = { tagName: 'DIV', nodeType: 1, matches: () => false, querySelector: () => null };
+  lists.continueNumbering({ childNodes: [first, paragraph, textBlock, resumed] });
   assert.equal(resumed.start, '3');
   const separated = list(1);
   lists.continueNumbering({ childNodes: [first, { tagName: 'H2', nodeType: 1 }, separated] });
   assert.equal(separated.start, undefined);
+});
+
+test('La exportación Word genera un DOCX con texto, listas numeradas y tablas', async () => {
+  const text = value => ({ nodeType: 3, nodeValue: value });
+  const element = (tagName, childNodes = [], attrs = {}) => ({
+    nodeType: 1, tagName: tagName.toUpperCase(), childNodes,
+    children: childNodes.filter(node => node.nodeType === 1),
+    style: { getPropertyValue: name => attrs['style:' + name] || '' },
+    classList: { contains: name => String(attrs.class || '').split(/\s+/).includes(name) },
+    getAttribute: name => attrs[name] ?? '',
+    querySelector: () => null
+  });
+  const paragraph = element('p', [text('A <Word> '), element('strong', [text('document')])]);
+  const prompt = element('p', [text('1. Question')]);
+  const answer = element('p', [text('a) Answer')]);
+  const exam = element('div', [prompt, answer], {
+    class: 'exam-item', 'style:--question-indent': '2mm', 'style:--question-size': '12pt',
+    'style:--question-gap': '10pt', 'style:--option-gap': '2pt'
+  });
+  const item = element('li', [text('Third item')]);
+  const list = element('ol', [item], { start: '3', 'data-list-style': 'decimal' });
+  const cell = element('td', [element('p', [text('Cell')])]);
+  const secondCell = element('td', [element('p', [text('Second cell')])]);
+  const row = element('tr', [cell, secondCell]);
+  row.cells = [cell, secondCell];
+  const columns = element('colgroup', [element('col', [], { 'style:width': '35%' }), element('col', [], { 'style:width': '65%' })]);
+  const table = element('table', [columns, row], {
+    'style:width': '60%', 'style:height': '320px', 'style:margin-left': '15mm', 'style:margin-right': 'auto'
+  });
+  table.rows = [row];
+  table.querySelector = selector => selector === ':scope > colgroup' ? columns : null;
+  const image = element('img', [], { src: 'data:image/png;base64,aGVsbG8=', alt: 'Sample', width: '100', height: '50' });
+  const parts = word.documentParts(element('body', [paragraph, exam, list, image, table]), { size: 11 });
+  assert.match(parts.documentXml, /A &lt;Word&gt;/);
+  assert.match(parts.documentXml, /<w:b\/>/);
+  assert.match(parts.documentXml, /<w:tbl>/);
+  assert.match(parts.documentXml, /<w:tblW w:w="3000" w:type="pct"\/>/);
+  assert.match(parts.documentXml, /<w:jc w:val="left"\/><w:tblInd w:w="850" w:type="dxa"\/>/);
+  assert.match(parts.documentXml, /<w:gridCol w:w="1966"\/>/);
+  assert.match(parts.documentXml, /<w:trHeight w:val="4800" w:hRule="atLeast"\/>/);
+  assert.match(parts.documentXml, /<w:ind w:left="516" w:hanging="403"\/>/);
+  assert.match(parts.documentXml, /<w:ind w:left="891" w:hanging="202"\/>/);
+  assert.match(parts.documentXml, /w:after="200"/);
+  assert.match(parts.documentXml, /<w:sz w:val="24"\/>/);
+  assert.match(parts.numberingXml, /<w:start w:val="3"\/>/);
+  assert.match(parts.numberingXml, /<w:ind w:left="473" w:hanging="165"\/>/);
+  assert.equal(parts.images.length, 1);
+  assert.equal(word.escapeXml('A & B'), 'A &amp; B');
+  const blob = await word.packageParts(parts);
+  const Zip = require('../docs/vendor/jszip.min.js');
+  const archive = await Zip.loadAsync(new Uint8Array(await blob.arrayBuffer()));
+  assert.ok(archive.file('[Content_Types].xml'));
+  assert.ok(archive.file('word/document.xml'));
+  assert.ok(archive.file('word/numbering.xml'));
+  assert.ok(archive.file('word/media/image1.png'));
+  assert.match(await archive.file('word/document.xml').async('string'), /Third item/);
+  const centeredTable = {
+    ...table,
+    style: { getPropertyValue: name => ({ width: '60%', 'margin-left': 'auto', 'margin-right': 'auto' })[name] || '' }
+  };
+  assert.match(word.documentParts(element('body', [centeredTable])).documentXml, /<w:jc w:val="center"\/>/);
+  const unordered = element('ul', [item], { 'data-list-style': 'decimal' });
+  assert.match(word.documentParts(element('body', [unordered])).numberingXml, /<w:numFmt w:val="bullet"\/>/);
+});
+
+test('El campo de desplazamiento no se reinicia mientras se edita', () => {
+  const source = require('node:fs').readFileSync(require.resolve('../docs/app.js'), 'utf8');
+  const start = source.indexOf('    function syncTablePositionControls(');
+  const end = source.indexOf('    function saveTablePosition(', start);
+  const alignment = { value: 'center', disabled: false }, offset = { value: '12', disabled: false };
+  const sync = require('node:vm').runInNewContext(source.slice(start, end) + '\nsyncTablePositionControls', {
+    document: { activeElement: offset },
+    byId: id => id === 'tableAlignment' ? alignment : offset,
+    selectedTable: () => { throw Error('No debe sincronizar mientras se edita el campo.'); }
+  });
+  sync();
+  assert.equal(offset.value, '12');
 });
 
 test('Exclusión opcional y normalizada en examen aleatorio y CSV', () => {
@@ -163,6 +242,17 @@ test('Al reabrir solo conserva espaciados válidos en puntos', () => {
   };
   assert.equal(check('12.5pt'),'margin-top:12.5pt;margin-bottom:0pt');
   for(const value of ['-2pt','73pt','3em','auto']) assert.equal(check(value),'margin-bottom:0pt');
+  let savedTableStyle;
+  const tableStyles = { width: '60%', 'margin-left': 'auto', 'margin-right': 'auto' };
+  const table = {
+    tagName: 'TABLE', attributes: [{ name: 'style' }], hasAttribute: name => name === 'style',
+    getAttribute: () => '', removeAttribute() {}, matches: () => false,
+    setAttribute(name, value) { if (name === 'style') savedTableStyle = value; },
+    style: Object.assign(Object.keys(tableStyles), { getPropertyValue: name => tableStyles[name] || '' })
+  };
+  class TableDOMParser { parseFromString() { return { body: { querySelectorAll: () => [table] } }; } }
+  require('node:vm').runInNewContext(extract('numericStyle') + '\n' + extract('cleanHTML') + '\ncleanHTML("")', { DOMParser: TableDOMParser });
+  assert.equal(savedTableStyle, 'width:60%;margin-left:auto;margin-right:auto');
 });
 
 test('Tamaño en puntos para cursor, texto mixto, decimales y límites de selección', () => {

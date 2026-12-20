@@ -568,6 +568,48 @@
             s.addRange(r);
         }
     }
+    function selectedTable() {
+        const node = selection?.commonAncestorContainer;
+        const element = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
+        const table = element?.closest('table');
+        return table && editRoot.contains(table) ? table : null;
+    }
+    function syncTablePositionControls() {
+        const alignment = byId('tableAlignment'), offset = byId('tableOffset');
+        if (document.activeElement === alignment || document.activeElement === offset)
+            return;
+        const table = selectedTable();
+        alignment.disabled = offset.disabled = !table;
+        if (!table) return;
+        const left = table.style.marginLeft, right = table.style.marginRight;
+        alignment.value = left === 'auto' ? right === 'auto' ? 'center' : 'right' : 'left';
+        const displacement = left.match(/^(\d+(?:\.\d+)?)mm$/);
+        offset.value = displacement ? String(Number(displacement[1])) : '0';
+    }
+    function saveTablePosition(table) {
+        saveEditor();
+        updatePageView();
+        syncTablePositionControls();
+    }
+    byId('tableAlignment').onchange = () => {
+        const table = selectedTable();
+        if (!table) return;
+        const value = byId('tableAlignment').value;
+        table.style.marginLeft = value === 'left' ? '0mm' : 'auto';
+        table.style.marginRight = value === 'right' ? '0mm' : 'auto';
+        byId('tableOffset').value = '0';
+        saveTablePosition(table);
+    };
+    byId('tableOffset').onchange = () => {
+        const table = selectedTable();
+        if (!table) return;
+        const value = Math.max(0, Math.min(100, byId('tableOffset').valueAsNumber || 0));
+        byId('tableOffset').value = String(value);
+        table.style.marginLeft = value + 'mm';
+        table.style.marginRight = 'auto';
+        byId('tableAlignment').value = 'left';
+        saveTablePosition(table);
+    };
     // Keep a bookmark while the modal owns focus, including across repagination.
     const spacingDialog = byId('paragraphDialog');
     const spacingScope = byId('paragraphScope');
@@ -713,6 +755,7 @@
             if (currentView !== 'editor')
                 return;
             syncFontSize();
+            syncTablePositionControls();
             for (const b of all('[data-cmd]')) {
                 try {
                     b.classList.toggle('on', document.queryCommandState(b.dataset.cmd));
@@ -869,6 +912,21 @@
                         (width.endsWith('%') ? Number.parseFloat(width) > 0 && Number.parseFloat(width) <= 100 : Number.parseFloat(width) <= 2000))
                         vals.push('width:' + width);
                 }
+                if (el.tagName === 'TABLE') {
+                    const width = el.style.getPropertyValue('width').trim();
+                    if (/^(?:\d{1,3}(?:\.\d{1,2})?%|\d{1,4}px)$/.test(width) &&
+                        (width.endsWith('%') ? Number.parseFloat(width) >= 10 && Number.parseFloat(width) <= 100 : Number.parseFloat(width) >= 100 && Number.parseFloat(width) <= 2000))
+                        vals.push('width:' + width);
+                    const height = el.style.getPropertyValue('height').trim();
+                    if (/^\d{1,4}px$/.test(height) && Number.parseFloat(height) >= 40 && Number.parseFloat(height) <= 2500)
+                        vals.push('height:' + height);
+                    for (const property of ['margin-left', 'margin-right']) {
+                        const margin = el.style.getPropertyValue(property).trim();
+                        if ((margin === 'auto' && ['margin-left', 'margin-right'].includes(property)) ||
+                            (/^\d{1,3}(?:\.\d{1,2})?mm$/.test(margin) && Number.parseFloat(margin) <= 100))
+                            vals.push(property + ':' + margin);
+                    }
+                }
                 if (el.matches('p,h1,h2,h3,h4,li,blockquote,div:not(.exam-item)')) {
                     for (const key of ['margin-top', 'margin-bottom']) {
                         const amount = numericStyle(el.style.getPropertyValue(key).trim(), 'pt', 0, 72);
@@ -972,6 +1030,13 @@
         insert('<table><tbody>' + Array.from({ length: r }, () => '<tr>' + Array.from({ length: c }, () => '<td>&nbsp;</td>').join('') + '</tr>').join('') + '</tbody></table><p><br></p>');
     };
     let tableResize = null;
+    function tableCorner(event) {
+        const table = event.target.closest?.('table');
+        if (!table) return null;
+        const rect = table.getBoundingClientRect();
+        return Math.abs(rect.right - event.clientX) <= 10 && Math.abs(rect.bottom - event.clientY) <= 10
+            ? { table, rect } : null;
+    }
     function tableBoundary(event) {
         const cell = event.target.closest?.('td,th');
         const table = cell?.closest('table');
@@ -1007,21 +1072,45 @@
     }
     editRoot.addEventListener('pointermove', event => {
         if (!tableResize) {
-            editRoot.style.cursor = tableBoundary(event) ? 'col-resize' : '';
+            editRoot.style.cursor = tableCorner(event) ? 'nwse-resize' : tableBoundary(event) ? 'col-resize' : '';
             return;
         }
         if (event.pointerId !== tableResize.pointerId)
             return;
+        if (tableResize.kind === 'table') {
+            const width = Math.max(10, Math.min(100,
+                (tableResize.width + event.clientX - tableResize.startX) / tableResize.parentWidth * 100));
+            tableResize.table.style.width = (Math.round(width * 100) / 100) + '%';
+            tableResize.table.style.height = Math.max(40, Math.min(2500,
+                Math.round(tableResize.height + event.clientY - tableResize.startY))) + 'px';
+            return;
+        }
         const { columns, widths, total, boundary, startX } = tableResize;
         const sum = widths[boundary] + widths[boundary + 1];
         const min = Math.min(2, sum / 3);
         const left = Math.max(min, Math.min(sum - min, widths[boundary] + (event.clientX - startX) / total * 100));
-        columns[boundary].style.width = left + '%';
-        columns[boundary + 1].style.width = (sum - left) + '%';
+        columns[boundary].style.width = (Math.round(left * 100) / 100) + '%';
+        columns[boundary + 1].style.width = (Math.round((sum - left) * 100) / 100) + '%';
     });
     editRoot.addEventListener('pointerdown', event => {
         if (event.button !== 0 || tableResize)
             return;
+        const corner = tableCorner(event);
+        if (corner) {
+            const parentWidth = corner.table.parentElement.getBoundingClientRect().width;
+            if (!parentWidth) return;
+            event.preventDefault();
+            capture();
+            editRoot.focus();
+            tableResize = {
+                kind: 'table', table: corner.table, width: corner.rect.width,
+                height: corner.rect.height, parentWidth, startX: event.clientX,
+                startY: event.clientY, pointerId: event.pointerId
+            };
+            flowObserver.disconnect();
+            editRoot.setPointerCapture(event.pointerId);
+            return;
+        }
         const target = tableBoundary(event);
         if (!target)
             return;
@@ -1031,7 +1120,7 @@
         event.preventDefault();
         capture();
         editRoot.focus();
-        tableResize = { ...prepared, boundary: target.boundary, startX: event.clientX, pointerId: event.pointerId };
+        tableResize = { ...prepared, kind: 'column', boundary: target.boundary, startX: event.clientX, pointerId: event.pointerId };
         flowObserver.disconnect();
         editRoot.setPointerCapture(event.pointerId);
     });
@@ -1203,6 +1292,18 @@
     byId('download').onclick = printDocument;
     byId('preview').onclick = () => byId('pagePreview').click();
     byId('pdfSave').onclick = printDocument;
+    byId('exportWord').onclick = async () => {
+        try {
+            saveEditor();
+            const doc = active();
+            const blob = await FolioWord.build(cleanHTML(doc.html), doc.settings);
+            download(blob, fileName(doc.title) + '.docx');
+            toast('Documento Word exportado.');
+        }
+        catch (error) {
+            toast('No se pudo exportar a Word: ' + error.message);
+        }
+    };
     byId('exportSource').onclick = async () => {
         try {
             saveEditor();

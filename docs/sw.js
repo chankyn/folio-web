@@ -7,7 +7,7 @@ const PREVIOUS_CACHE_PREFIXES = ['folio-web-static-', 'folio-web-assets-'];
 const APP_FILES = [
   './', './index.html', './style.css', './i18n.js',
   './app.js', './document-catalog.js', './exam-planner.js',
-  './import.js', './latex.js', './math.js', './lists.js', './pages.js',
+  './import.js', './latex.js', './math.js', './lists.js', './pages.js', './word-export.js',
   './release.js', './browser-store.js', './browser-import.js', './web-init.js', './updates.js',
   './folio-icon.png', './manifest.webmanifest',
   './vendor/jszip.min.js', './pdf-style.mjs',

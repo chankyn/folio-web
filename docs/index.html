@@ -27,7 +27,7 @@
 <input id="title" aria-label="Nombre del documento" value="Documento sin título"><span id="saveState" role="status" aria-live="polite">Guardando…</span>
 </div>
 <div class="top-actions">
-<button id="newDoc" class="ghost">＋ Nuevo</button><button id="saveDoc" class="outline">Guardar</button><button id="preview" class="outline">Ver páginas</button><button id="download" class="primary">Imprimir / PDF</button>
+<button id="newDoc" class="ghost">＋ Nuevo</button><button id="saveDoc" class="outline">Guardar</button><button id="preview" class="outline">Ver páginas</button><button id="download" class="primary">Imprimir / PDF</button><button id="exportWord" class="outline">Exportar Word</button>
 </div>
 <div class="language-control">
   <label for="languageSwitch" class="sr-only">Idioma / Language</label>
@@ -141,7 +141,8 @@
 <div class="tools hidden" id="insertTools"><div class="group wide">
 <div class="toolrow">
 <button id="addTable">▦ Tabla</button><button id="addImage">▧ Imagen</button><button id="addEquation" title="Insertar una ecuación matemática visual">∑ Ecuación</button><button id="pagePreview" title="Ver las páginas A4 antes de imprimir">▤ Ver páginas</button><button id="pageBreak">↵ Salto de página</button><button id="rule">― Línea horizontal</button><button id="insertQuestion">＋ Pregunta del banco</button><button id="addTextAtEnd">＋ Añadir texto al final</button>
-</div><div class="toolrow"><button id="openQuestionFormat">Formato de preguntas</button><button id="shuffleDocumentQuestions">Aleatorizar preguntas y respuestas</button>
+</div><div class="toolrow table-position-tools"><label for="tableAlignment">Alinear tabla<select id="tableAlignment" disabled><option value="left">Izquierda</option><option value="center">Centrada</option><option value="right">Derecha</option></select></label><label for="tableOffset">Desplazar (mm)<input id="tableOffset" type="number" min="0" max="100" step="1" value="0" disabled></label></div>
+<div class="toolrow"><button id="openQuestionFormat">Formato de preguntas</button><button id="shuffleDocumentQuestions">Aleatorizar preguntas y respuestas</button>
 </div>
 <small>Elementos del documento</small>
 </div></div>
@@ -468,7 +469,7 @@
 <div id="importList"></div>
 <div class="dialogfoot">
 <button class="outline" data-close="importDialog">Cancelar</button><button class="primary" id="importConfirm">Importar confirmadas</button>
-</div></dialog><script src="vendor/jszip.min.js"></script><script src="release.js"></script><script src="i18n.js"></script><script src="browser-store.js"></script><script src="browser-import.js"></script><script src="import.js"></script><script src="math.js"></script><script src="pages.js"></script><script src="latex.js"></script><script src="lists.js"></script><script src="updates.js"></script><script src="web-init.js"></script><script src="document-catalog.js"></script><script src="exam-planner.js"></script><script src="app.js"></script>
+</div></dialog><script src="vendor/jszip.min.js"></script><script src="release.js"></script><script src="i18n.js"></script><script src="browser-store.js"></script><script src="browser-import.js"></script><script src="import.js"></script><script src="math.js"></script><script src="pages.js"></script><script src="latex.js"></script><script src="lists.js"></script><script src="word-export.js"></script><script src="updates.js"></script><script src="web-init.js"></script><script src="document-catalog.js"></script><script src="exam-planner.js"></script><script src="app.js"></script>
 </body>
 </html>
 

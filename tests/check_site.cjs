@@ -21,7 +21,7 @@ test('Todos los recursos publicados por index.html existen', () => {
 
 test('El precache incluye los scripts del editor y el motor importador', () => {
   for (const asset of [
-    'app.js', 'document-catalog.js', 'exam-planner.js', 'i18n.js',
+    'app.js', 'document-catalog.js', 'exam-planner.js', 'i18n.js', 'word-export.js',
     'wasm/import-worker.js', 'wasm/folio-import.wasm'
   ]) {
     assert.ok(sw.includes(`'./${asset}'`), `Falta ${asset} en el Service Worker`);
@@ -43,6 +43,9 @@ test('El diseño incluye controles de página, numeración y formato de pregunta
   assert.match(html, /id="questionFormatDialog"/);
   assert.match(html, /id="shuffleDocumentQuestions"/);
   assert.match(html, /id="addTextAtEnd"/);
+  assert.match(html, /id="exportWord"/);
+  assert.match(html, /id="tableAlignment"/);
+  assert.match(html, /id="tableOffset"/);
 });
 
 test('La web publica solo recursos de producto, no documentos de usuarios', () => {

@@ -26,6 +26,7 @@ test('Spanish and English labels are available', () => {
   assert.equal(spanish.t('Banco de preguntas'), 'Banco de preguntas');
   assert.equal(english.t('Banco de preguntas'), 'Question bank');
   assert.equal(english.t('20 palabras'), '20 words');
+  assert.equal(english.t('Exportar Word'), 'Export Word');
 });
 
 test('Difficulty values remain stable in stored questions', () => {

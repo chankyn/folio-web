@@ -480,7 +480,27 @@ small {
   border: 1px solid #aab3bf;
   padding: 8px;
   min-height: 25px;
+  position: relative;
 }
+#editor table tr:last-child > :last-child::after,
+.folio-page-body table tr:last-child > :last-child::after {
+  content: '';
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 9px;
+  height: 9px;
+  border: 1px solid white;
+  background: var(--accent);
+  opacity: 0;
+  pointer-events: none;
+}
+#editor table:hover tr:last-child > :last-child::after,
+.folio-page-body table:hover tr:last-child > :last-child::after {
+  opacity: 1;
+}
+.table-position-tools label { display: inline-flex; align-items: center; gap: 6px; }
+#tableOffset { width: 76px; }
 .paper img {
   max-width: 100%;
   height: auto;

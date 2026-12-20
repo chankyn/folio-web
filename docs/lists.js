@@ -43,6 +43,12 @@ const FolioLists = (() => {
         }
         return next;
     }
+    function paragraphGap(block) {
+        if (block.nodeType === 3 || block.tagName === 'BR' || block.tagName === 'P')
+            return true;
+        return block.tagName === 'DIV' && !block.matches?.('.exam-item,[data-pagebreak]') &&
+            !block.querySelector?.('p,h1,h2,h3,h4,blockquote,table,ul,ol,div');
+    }
     function continueNumbering(editor) {
         let previous = null;
         let canContinue = false;
@@ -59,7 +65,7 @@ const FolioLists = (() => {
                 previous = { list: block, style };
                 canContinue = true;
             }
-            else if (block.tagName !== 'P' || !previous)
+            else if (!paragraphGap(block) || !previous)
                 previous = canContinue = false;
         }
     }
